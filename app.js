@@ -1,5 +1,6 @@
 'use strict';
-/* MILO — study planner. All data stays in this browser (localStorage). */
+/* MILO — fast study planner. Data stays in this browser (localStorage).
+   Cloud sync is optional: notes are locked with AES-GCM in this browser before upload. */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -15,19 +16,33 @@ const WDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const M3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtD = s => { const d = D(s); return WD3[d.getDay()] + ' ' + d.getDate() + ' ' + M3[d.getMonth()]; };
 const longD = s => { const d = D(s); return WD3[d.getDay()] + ', ' + d.getDate() + ' ' + M3[d.getMonth()] + ' ' + d.getFullYear(); };
+const fmtStamp = ts => { const d = new Date(ts); return d.getDate() + ' ' + M3[d.getMonth()] + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 
 /* ---------------- data (same shape as before, so old data keeps working) ---------------- */
 const KEY = 'milo_v3';
+const SYNC_KEY = 'milo_sync_v1';
+let syncCfg = {};
+try { const j = JSON.parse(localStorage.getItem(SYNC_KEY)); if (j && typeof j === 'object') syncCfg = j; } catch (e) { syncCfg = {}; }
+let syncTimer = 0, syncing = false, noTouch = false;
+let engine = null, busy = false;
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
 const hadData = !!(db && Array.isArray(db.topics) && Array.isArray(db.dues));
 if (!hadData) db = sampleData();
-db.topics = db.topics || [];
-db.dues = db.dues || [];
-db.nid = Math.max(1, +(db.nid || 1),
-  ...db.topics.map(t => (+t.id || 0) + 1),
-  ...db.dues.map(t => (+t.id || 0) + 1));
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { } };
+fixNid();
+function fixNid() {
+  db.topics = Array.isArray(db.topics) ? db.topics : [];
+  db.dues = Array.isArray(db.dues) ? db.dues : [];
+  let n = Math.max(1, +(db.nid || 1));
+  for (const t of db.topics) n = Math.max(n, (+t.id || 0) + 1);
+  for (const t of db.dues) n = Math.max(n, (+t.id || 0) + 1);
+  db.nid = n;
+}
+const save = () => {
+  if (!noTouch) db.at = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
+  if (!noTouch) schedulePush();
+};
 if (!hadData) save();
 
 function sampleData() {
@@ -56,57 +71,241 @@ function sampleData() {
 let weekOff = 0;      // weeks from the current week shown in the to-do strip
 let daySel = null;    // ISO date selected in the strip, or null for "all dues"
 let modalSubj = null; // subject shown in the course sheet
+let undoSnap = null, undoTimer = 0;
 
-/* ---------------- date parsing (natural language) ---------------- */
-function mk(d, mo) {
+/* ---------------- starter templates (1-click load, 1-click clear) ---------------- */
+const TEMPLATES = [
+  { id: 'btech', name: 'B.Tech Sem 1', emoji: '🛠️', build: (T, U) => {
+    T('Mathematics I', 'Limits and continuity', 0);
+    T('Physics', 'Newton\'s laws: pulley problems', 0);
+    T('Computer Science', 'Loops and conditionals in C', 1);
+    T('Basic Electrical', 'Ohm\'s law and resistor networks', 1);
+    T('Communication Skills', 'Group discussion: structure and tips', 2);
+    T('Engineering Graphics', 'Orthographic projection basics', 3);
+    T('Mathematics I', 'Matrices: rank and inverse', 7);
+    T('Computer Science', 'Functions and pointers intro', 14);
+    U('Mathematics I', 'Tutorial sheet 1: limits', 1);
+    U('Physics', 'Lab record: vernier calipers', 2);
+    U('Computer Science', 'Lab 2: loop programs', 3);
+    U('Basic Electrical', 'Quiz: Ohm\'s law and networks', 5, false, '09:00');
+    U('Communication Skills', 'Presentation: my home town', 7);
+    U('Mathematics I', 'Watch: matrices recap', -1, true);
+  } },
+  { id: 'premed', name: 'Pre-Med', emoji: '🩺', build: (T, U) => {
+    T('Biology', 'Cell cycle and mitosis', 0);
+    T('Chemistry', 'Chemical bonding: VSEPR theory', 0);
+    T('Anatomy', 'Bones of the upper limb', 1);
+    T('Physics', 'Optics: lens formula', 2);
+    T('Psychology', 'Classical conditioning', 3);
+    T('Organic Chemistry', 'Isomerism: chain and position', 7);
+    U('Biology', 'Quiz: mitosis and meiosis', 1, false, '08:00');
+    U('Chemistry', 'Problem set: mole concept', 2);
+    U('Anatomy', 'Lab: identify upper limb bones', 4);
+    U('Organic Chemistry', 'Reading: reaction mechanisms', 6);
+    U('Physics', 'Numericals: lenses and mirrors', -1);
+    U('Biology', 'Watch: cell division video', -2, true);
+  } },
+  { id: 'school', name: 'Class 12 Science', emoji: '🎒', build: (T, U) => {
+    T('Physics', 'Current electricity: numericals', 0);
+    T('Chemistry', 'Electrochemistry: galvanic cells', 0);
+    T('Maths', 'Integration by parts', 1);
+    T('Biology', 'Genetics: Mendel\'s laws', 1);
+    T('English', 'Flamingo: prose summary', 3);
+    T('Chemistry', 'Periodic table: trends', 7);
+    U('Physics', 'Practical record: optics', 2);
+    U('Maths', 'Sample paper: calculus section', 4);
+    U('Chemistry', 'Revision: p-block elements', 5);
+    U('Biology', 'Diagram practice: reproduction', 7);
+    U('English', 'Writing skills: formal letter', -1);
+  } },
+  { id: 'bcom', name: 'B.Com / BBA Sem 1', emoji: '📊', build: (T, U) => {
+    T('Accountancy', 'Journal entries and ledgers', 0);
+    T('Business Studies', 'Forms of business organisation', 0);
+    T('Economics', 'Demand and supply basics', 1);
+    T('Maths', 'Permutations and combinations', 2);
+    T('English', 'Business letter writing', 3);
+    T('Accountancy', 'Trial balance and errors', 7);
+    U('Accountancy', 'Practice set: journal entries', 1);
+    U('Economics', 'Quiz: elasticity of demand', 3, false, '10:00');
+    U('Business Studies', 'Project: pick a company', 5);
+    U('Maths', 'Problem set: permutations', 6);
+    U('English', 'Presentation: my career plan', -1);
+  } }
+];
+function buildTemplate(tpl) {
+  const t0 = today();
+  const d = { topics: [], dues: [], nid: 1, template: tpl.id };
+  const T = (s, t, ago) => d.topics.push({ id: d.nid++, s, t, d: addDays(t0, -ago) });
+  const U = (s, t, days, done, tm) => {
+    const o = { id: d.nid++, s, t, d: days == null ? 'TBD' : addDays(t0, days), done: !!done };
+    if (tm) o.tm = tm;
+    d.dues.push(o);
+  };
+  tpl.build(T, U);
+  return d;
+}
+function loadTemplate(id) {
+  const tpl = TEMPLATES.find(t => t.id === id); if (!tpl) return;
+  db = buildTemplate(tpl);
+  fixNid(); weekOff = 0; daySel = null;
+  save(); render();
+  say(tpl.name + ' starter is loaded. Clear it in one click any time.');
+  $('#in').focus();
+}
+function clearStarter() {
+  const snap = JSON.stringify(db);
+  db = { topics: [], dues: [], nid: 1 };
+  weekOff = 0; daySel = null;
+  save(); render();
+  say('Cleared. Your planner is blank. Pick a starter above, or type your first topic.', snap);
+  $('#in').focus();
+}
+
+/* ---------------- date + time parsing (natural language) ---------------- */
+const MO_RE = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const WD_RE = 'sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?';
+function mk(d, mo, y) {
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  const y = new Date().getFullYear();
-  let r = y + '-' + pad(mo) + '-' + pad(d);
-  if (r < today()) r = (y + 1) + '-' + pad(mo) + '-' + pad(d);
+  const chk = new Date(y || new Date().getFullYear(), mo - 1, d);
+  if (chk.getMonth() !== mo - 1) return null;
+  if (y) return y + '-' + pad(mo) + '-' + pad(d);
+  const cy = new Date().getFullYear();
+  let r = cy + '-' + pad(mo) + '-' + pad(d);
+  if (r < today()) r = (cy + 1) + '-' + pad(mo) + '-' + pad(d);
   return r;
 }
 function parseDate(t) {
-  const s = t.toLowerCase(), t0 = today(); let m;
-  if (m = s.match(/\b\d{4}-\d{2}-\d{2}\b/)) return m[0];
-  if (/\btoday\b/.test(s)) return t0;
-  if (/\b(tomorrow|tmrw)\b/.test(s)) return addDays(t0, 1);
-  if (m = s.match(/\bin (\d+) days?\b/)) return addDays(t0, +m[1]);
-  if (m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?[ -]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/)) return mk(+m[1], MON.indexOf(m[2]) + 1);
-  if (m = s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/)) return mk(+m[2], MON.indexOf(m[1]) + 1);
-  if (m = s.match(/\b(\d{1,2})\/(\d{1,2})\b/)) return mk(+m[1], +m[2]);
-  if (m = s.match(/\b(next |this )?(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/)) {
-    const want = DAYS.indexOf(m[2]), cur = new Date().getDay(); let n = (want - cur + 7) % 7 || 7;
+  const s = ' ' + String(t).toLowerCase().replace(/,/g, ' ') + ' '; const t0 = today(); let m;
+  if (m = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/)) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+  if (/\bday after tomorrow\b/.test(s)) return addDays(t0, 2);
+  if (/\b(tomorrow|tmrw|tomorow|tommorow)\b/.test(s)) return addDays(t0, 1);
+  if (/\b(today|tonight|tonite)\b/.test(s)) return t0;
+  if (m = s.match(/\bin (\d+|a|an|one|two|three|four|five|six|seven) (days?|weeks?|months?)\b/)) {
+    const n = ({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 })[m[1]] || +m[1] || 1;
+    return addDays(t0, /week/.test(m[2]) ? n * 7 : /month/.test(m[2]) ? n * 30 : n);
+  }
+  if (/\bnext week\b/.test(s)) return addDays(t0, 7);
+  if (/\bnext month\b/.test(s)) return addDays(t0, 30);
+  if (/\bweekend\b/.test(s)) { const cur = new Date().getDay(); return addDays(t0, cur === 0 || cur === 6 ? 0 : 6 - cur); }
+  if (m = s.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?[ -]?(' + MO_RE + ')\\b'))) return mk(+m[1], MON.indexOf(m[2].slice(0, 3)) + 1);
+  if (m = s.match(new RegExp('\\b(' + MO_RE + ')\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b'))) return mk(+m[2], MON.indexOf(m[1].slice(0, 3)) + 1);
+  if (m = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/)) { let y = m[3] ? +m[3] : null; if (y != null && y < 100) y += 2000; return mk(+m[1], +m[2], y); }
+  if (m = s.match(new RegExp('\\b(next |this |coming |on |by )?(' + WD_RE + ')\\b'))) {
+    const want = DAYS.indexOf(m[2].slice(0, 3)), cur = new Date().getDay(); let n = (want - cur + 7) % 7 || 7;
     if (m[1] === 'next ' && want > cur) n += 7;
     return addDays(t0, n);
   }
   return null;
+}
+function parseTime(t) {
+  const s = String(t).toLowerCase(); let m;
+  if (m = s.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/)) {
+    let h = +m[1]; const mi = +(m[2] || 0); if (h < 1 || h > 12 || mi > 59) return null;
+    if (m[3] === 'am' && h === 12) h = 0;
+    if (m[3] === 'pm' && h < 12) h += 12;
+    return pad(h) + ':' + pad(mi);
+  }
+  if (m = s.match(/\b(?:at|@)\s*(\d{1,2})(?:[:.](\d{2}))?\b/)) {
+    const h = +m[1], mi = +(m[2] || 0); if (h > 23 || mi > 59) return null;
+    return pad(h) + ':' + pad(mi);
+  }
+  return null;
+}
+
+/* ---------------- rule-based reading of a capture line ---------------- */
+const SUBJECT_WORDS = [
+  [/anatom|physiolog|bone|muscle|nerve|limb|organ system/i, 'Anatomy'],
+  [/math|algebra|calculus|matrix|matrices|eigen|integral|derivative|theorem|geometry|trigono|statistic|permutation|combination/i, 'Maths'],
+  [/physic|mechanics|optics|electromagnet|thermodynamic|quantum|kinematic|lens|mirror|electricity/i, 'Physics'],
+  [/electr|circuit|voltage|current|ohm|kirchhoff|transformer|semiconductor/i, 'Basic Electrical'],
+  [/organic|isomer|alkane|alkene|benzene|functional group/i, 'Organic Chemistry'],
+  [/chem|mole|titration|inorganic|reaction|periodic table|acid|base|bonding|vsepr|electrochem/i, 'Chemistry'],
+  [/bio|mitosis|meiosis|cell|gene|genetic|photosynth|ecosystem|dna|enzyme|mendel|organism/i, 'Biology'],
+  [/comput|\bcs\b|program|coding|code|python|java|c\+\+|algorithm|recursion|data structure|\bdbms\b|network|big-o|software|web dev|html|javascript|loop|pointer|\bai\b|machine learning/i, 'Computer Science'],
+  [/psych|memory|cognitive|behaviou?r|freud|piaget|conditioning/i, 'Psychology'],
+  [/histor|revolution|empire|mughal|colonial|independence|world war/i, 'History'],
+  [/account|balance sheet|journal entry|ledger|debit|credit|\bgst\b|trial balance/i, 'Accountancy'],
+  [/econom|micro|macro|\bgdp\b|inflation|demand|supply|market|elasticity/i, 'Economics'],
+  [/english|literature|poetry|essay|shakespear|macbeth|flamingo|grammar|novel|comprehension|writing|letter/i, 'English'],
+  [/business|management|marketing|finance|entrepreneur|organisation/i, 'Business Studies'],
+  [/law|constitution|contract|tort|jurisprudence/i, 'Law'],
+  [/environ|climate|geograph|geology/i, 'Environmental Science'],
+  [/communicat|presentation|group discussion|seminar|interview/i, 'Communication Skills'],
+  [/graphic|drawing|\bcad\b|projection|isometric/i, 'Engineering Graphics']
+];
+const DUE_STRONG = /\b(due|deadline|submit|submission|turn in|hand in|upload|assignment|homework|hw|exam|test|quiz|viva|problem set|practical|lab record|practical record)\b/i;
+const NOT_SUBJ = /^(read|write|do|finish|revise|rev|study|learn|watch|make|submit|complete|solve|practice|practise|prepare|review|note|notes|remind|remember|todo|to do|to-do|due|deadline|hw|homework|assignment|exam|test|quiz|lab|presentation|project|essay|problem set|try|check|see|look|find|ask|email|call|buy|bring|print|upload|revise)\b/i;
+const normSubj = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function canonSubj(s) {
+  const n = normSubj(s);
+  const hit = subjectsList().find(c => normSubj(c.s) === n);
+  return hit ? hit.s : s;
+}
+const QW = /^(what|why|how|when|where|who|which|is|are|was|were|does|do|did|can|could|should|would|will|explain|define|difference|differentiate|solve|derive|prove|tell|give|describe|summari[sz]e|compare|list|show|example|meaning)\b/i;
+const isQ = v => /\?\s*$/.test(v) || (!/^[^:?]{1,30}:\s*\S/.test(v) && QW.test(v));
+function looksLikeSubject(s) {
+  s = String(s).trim();
+  if (!/^[\p{L}][\p{L}\s.&+#-]{0,31}$/u.test(s)) return false;
+  if (s.split(/\s+/).length > 4) return false;
+  return !NOT_SUBJ.test(s);
+}
+function inferSubject(text) {
+  const subs = subjectsList().map(c => c.s);
+  const nt = ' ' + normSubj(text) + ' ';
+  let best = null, bestLen = 0;
+  for (const s of subs) {
+    const n = normSubj(s); if (!n) continue;
+    if (nt.includes(' ' + n + ' ') && n.length > bestLen) { best = s; bestLen = n.length; }
+  }
+  if (best) return best;
+  for (const [re, name] of SUBJECT_WORDS) {
+    if (!re.test(text)) continue;
+    const g = normSubj(name);
+    const hit = subs.find(s => { const n = normSubj(s); return n.includes(g.slice(0, 4)) || g.includes(n.slice(0, 4)); });
+    return hit || name;
+  }
+  return 'General';
+}
+function readLines(text, forcedSubj) {
+  let last = null; const out = [];
+  for (const line of String(text).split(/\n+/).map(x => x.trim()).filter(Boolean)) {
+    let subj = forcedSubj || last, raw = line, explicit = false, m;
+    raw = raw.replace(/^[-*•]\s+/, '');
+    if (m = raw.match(/^([^:]{1,32}):\s*(.+)$/)) {
+      const pre = m[1].trim();
+      if (forcedSubj) { if (normSubj(pre) === normSubj(forcedSubj)) raw = m[2].trim(); }
+      else if (looksLikeSubject(pre)) { subj = canonSubj(pre); raw = m[2].trim(); explicit = true; last = subj; }
+    }
+    if (!subj) subj = inferSubject(raw);
+    const date = parseDate(raw), tm = parseTime(raw);
+    const isDue = DUE_STRONG.test(raw) || (!!date && date !== today());
+    out.push({ subj, body: raw, date, tm, isDue, explicit, question: isQ(line) });
+  }
+  return out;
 }
 
 /* ---------------- add / parse chat text ---------------- */
 function addTopic(subj, topic, date) {
   subj = (subj || 'General').trim(); topic = (topic || '').trim(); date = date || today();
   if (!topic || db.topics.some(t => t.s.toLowerCase() == subj.toLowerCase() && t.t.toLowerCase() == topic.toLowerCase() && t.d == date)) return false;
-  if (!db.topics.length && !db.dues.length) delete db.sample;
+  if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
   db.topics.push({ id: db.nid++, s: subj, t: topic, d: date });
   return true;
 }
-function addDue(subj, task, date) {
+function addDue(subj, task, date, tm) {
   subj = (subj || 'General').trim(); task = (task || '').trim(); date = date || 'TBD';
   if (!task || db.dues.some(x => x.s.toLowerCase() == subj.toLowerCase() && x.t.toLowerCase() == task.toLowerCase() && x.d == date && !x.done)) return false;
-  if (!db.topics.length && !db.dues.length) delete db.sample;
-  db.dues.push({ id: db.nid++, s: subj, t: task, d: date, done: false });
+  if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
+  const o = { id: db.nid++, s: subj, t: task, d: date, done: false };
+  if (tm) o.tm = tm;
+  db.dues.push(o);
   return true;
 }
 function handle(text, forcedSubj) {
-  let nt = 0, nd = 0, skip = 0, last = forcedSubj || 'General';
-  const lines = String(text).split(/\n+/).map(x => x.trim()).filter(Boolean);
-  for (const line of lines) {
-    let subj = last, body = line, m;
-    if (!forcedSubj && (m = body.match(/^([^:]{1,30}):\s*(.+)$/))) { subj = m[1].trim(); body = m[2].trim(); last = subj; }
-    const date = parseDate(body);
-    const word = /\b(due|submit|submission|deadline|assignment|homework|exam|test|quiz|viva|lab report)\b/i.test(body);
-    if (word && (date || /\b(due|deadline|submit)\b/i.test(body))) { addDue(subj, body, date) ? nd++ : skip++; }
-    else addTopic(subj, body) ? nt++ : skip++;
+  let nt = 0, nd = 0, skip = 0;
+  for (const p of readLines(text, forcedSubj)) {
+    if (p.isDue) addDue(p.subj, p.body, p.date || 'TBD', p.tm) ? nd++ : skip++;
+    else addTopic(p.subj, p.body) ? nt++ : skip++;
   }
   save(); render();
   const b = [];
@@ -119,11 +318,11 @@ function handle(text, forcedSubj) {
 /* ---------------- covers ---------------- */
 const COVER_RULES = [
   [/math|algebra|calculus|statistic|geometry|trigono|numerical|account/i, 'cover-math'],
-  [/physic|mechanic|optic|astronom|electric|thermo/i, 'cover-physics'],
-  [/english|literature|\blit\b|reading|writing|poetry|essay|language|french|spanish|german|hindi|philosoph/i, 'cover-lit'],
+  [/physic|mechanic|optic|astronom|electric|thermo|graphic|drawing/i, 'cover-physics'],
+  [/english|literature|\blit\b|reading|writing|poetry|essay|language|french|spanish|german|hindi|philosoph|communicat/i, 'cover-lit'],
   [/comput|\bcs\b|program|code|coding|software|algorithm|data|machine learning|\bai\b|web|python|java/i, 'cover-cs'],
   [/bio|chem|science|lab|medical|medicine|nursing|anatom|botan|zoolog|environ/i, 'cover-bio'],
-  [/histor|geograph|\bgeo\b|politic|civic|social|law|econom/i, 'cover-history']
+  [/histor|geograph|\bgeo\b|politic|civic|social|law|econom|business|manage/i, 'cover-history']
 ];
 const FALLBACKS = [
   ['📘', '#3b82c4', '#1e4f86'], ['📗', '#3f9d7a', '#1f6149'], ['📙', '#d08a3e', '#8a5119'],
@@ -153,6 +352,8 @@ function when(d) {
   return ['In ' + n + ' days', 0];
 }
 const lvlClass = lv => lv === 1 ? 'hot' : lv === 2 ? 'soon' : 'ok';
+const dueStamp = x => x.d === 'TBD' ? 'No date set' : fmtD(x.d) + (x.tm ? ' ' + x.tm : '');
+const dueStampShort = x => x.d === 'TBD' ? 'No date' : fmtD(x.d) + (x.tm ? ' ' + x.tm : '');
 function streak() {
   const t0 = today(), ds = new Set(db.topics.map(t => t.d));
   let day = ds.has(t0) ? t0 : addDays(t0, -1), st = 0;
@@ -168,6 +369,65 @@ function subjectsList() {
 }
 const pendDues = () => db.dues.filter(x => !x.done);
 const byDue = (a, b) => (a.d === 'TBD') - (b.d === 'TBD') || a.d.localeCompare(b.d) || a.id - b.id;
+
+/* ---------------- reply line with undo ---------------- */
+function say(t, snap) {
+  const r = $('#reply'); r.hidden = false;
+  clearTimeout(undoTimer);
+  undoSnap = snap || null;
+  if (snap) {
+    r.innerHTML = esc(t) + ' <button class="linkish" type="button" data-a="undo">Undo</button>';
+    undoTimer = setTimeout(() => { undoSnap = null; r.textContent = t; }, 12000);
+  } else {
+    r.textContent = t;
+  }
+}
+function undoLast() {
+  if (!undoSnap) return;
+  let snap = undoSnap; undoSnap = null; clearTimeout(undoTimer);
+  try { db = JSON.parse(snap); } catch (e) { return; }
+  fixNid(); save(); render(); say('Undone.');
+}
+
+/* ---------------- live "what MILO reads" preview ---------------- */
+function previewQuick() {
+  const el = $('#mode'); if (!el) return;
+  const v = $('#in').value.trim();
+  if (!v) {
+    el.innerHTML = '⚡ <b>3-second capture</b> — type it and press Enter. You do not need to write the subject in front. Press <b>/</b> to jump here.';
+    return;
+  }
+  const items = readLines(v); const p = items[0];
+  const what = p.isDue ? 'Due' : (p.question && engine ? 'Ask AI' : 'Topic');
+  const tail = p.isDue ? (p.date ? fmtD(p.date) + (p.tm ? ' ' + p.tm : '') : 'no date yet') : 'today';
+  const more = items.length > 1 ? ' · +' + (items.length - 1) + ' more line' + (items.length > 2 ? 's' : '') : '';
+  el.innerHTML = `MILO reads: <b>${esc(what)}</b> · <b>${esc(p.subj)}</b> · ${esc(tail)}${more}`;
+}
+
+/* ---------------- render: starter card ---------------- */
+function renderStart() {
+  const box = $('#start'); if (!box) return;
+  const empty = !db.topics.length && !db.dues.length;
+  const starter = db.sample || db.template;
+  box.hidden = !(empty || starter);
+  if (box.hidden) return;
+  const tpl = TEMPLATES.find(t => t.id === db.template);
+  $('#startTitle').textContent = empty ? 'Pick a starter planner'
+    : db.sample ? 'Sample planner is loaded'
+      : (tpl ? tpl.name + ' starter is loaded' : 'Starter is loaded');
+  $('#startLede').textContent = empty
+    ? 'One click loads real courses, topics and to-dos for your course. Not your course? Type your own in the bar above.'
+    : 'Look around, add your own items, or clear it in one click. Undo is shown after you clear.';
+  $('#clearStarter').hidden = empty;
+  $('#tpls').innerHTML = TEMPLATES.map(t => {
+    const d = buildTemplate(t);
+    const subs = new Set(d.topics.map(x => x.s).concat(d.dues.map(x => x.s)));
+    const on = db.template === t.id ? ' on' : '';
+    return `<button class="tpl${on}" type="button" data-a="tpl" data-id="${t.id}">
+      <span class="tpl-e" aria-hidden="true">${t.emoji}</span>
+      <span><b>${esc(t.name)}</b><small>${subs.size} courses · ${d.topics.length + d.dues.length} items</small></span></button>`;
+  }).join('');
+}
 
 /* ---------------- render: today ---------------- */
 function renderToday() {
@@ -198,7 +458,7 @@ function renderSticky() {
   let html = pend.length
     ? pend.slice(0, 4).map(x => {
       const [w, lv] = when(x.d);
-      return `<div class="it"><div><b>${esc(x.s)}</b> ${esc(x.t)}<br><span class="it-w ${lvlClass(lv)}">${x.d === 'TBD' ? 'No date' : fmtD(x.d)} · ${w}</span></div>` +
+      return `<div class="it"><div><b>${esc(x.s)}</b> ${esc(x.t)}<br><span class="it-w ${lvlClass(lv)}">${dueStampShort(x)} · ${w}</span></div>` +
         `<div class="it-a"><button class="mini" data-a="done" data-i="${x.id}" title="Mark done" aria-label="Mark done">✅</button><button class="mini" data-a="deld" data-i="${x.id}" title="Delete" aria-label="Delete">🗑️</button></div></div>`;
     }).join('')
     : '<div class="sticky-empty">Nothing pending. Enjoy the calm.</div>';
@@ -211,7 +471,7 @@ function renderCourses() {
   const subs = subjectsList();
   $('#courseCount').textContent = subs.length ? subs.length + (subs.length === 1 ? ' course' : ' courses') : '';
   if (!subs.length) {
-    $('#courses').innerHTML = '<div class="empty" style="grid-column:1/-1">No courses yet. Type <b>Maths: eigenvalues intro</b> in the quick-add bar above.</div>';
+    $('#courses').innerHTML = '<div class="empty" style="grid-column:1/-1">No courses yet. Pick a starter above in one click, or type <b>Maths: eigenvalues intro</b> in the quick-add bar.</div>';
     return;
   }
   $('#courses').innerHTML = subs.map(c => {
@@ -240,7 +500,7 @@ function todoRow(x) {
     <button class="check" data-a="${x.done ? 'undone' : 'done'}" data-i="${x.id}" title="${x.done ? 'Mark as not done' : 'Mark as done'}" aria-label="${x.done ? 'Mark as not done' : 'Mark as done'}">${x.done ? '✓' : ''}</button>
     <div class="todo-main">
       <div class="todo-t">${esc(x.t)}</div>
-      <div class="todo-meta"><button class="tag sub" data-a="course" data-sub="${esc(x.s)}">${esc(x.s)}</button><span class="when ${lvlClass(lv)}">${x.d === 'TBD' ? 'No date set' : fmtD(x.d) + ' · ' + w}</span></div>
+      <div class="todo-meta"><button class="tag sub" data-a="course" data-sub="${esc(x.s)}">${esc(x.s)}</button><span class="when ${lvlClass(lv)}">${dueStamp(x)} · ${w}</span></div>
     </div>
     <button class="icon" data-a="deld" data-i="${x.id}" title="Delete" aria-label="Delete to-do">🗑️</button>
   </div>`;
@@ -259,7 +519,6 @@ function renderTodos() {
   }
   $('#week').innerHTML = cells;
   $('#dayAll').classList.toggle('on', daySel === null);
-  $('#dayAll').textContent = daySel ? 'All dues' : 'All dues';
 
   if (daySel) {
     const items = db.dues.filter(x => x.d === daySel).sort((a, b) => Number(a.done) - Number(b.done) || a.id - b.id);
@@ -269,7 +528,7 @@ function renderTodos() {
   }
   const pending = pend.slice().sort(byDue);
   const done = db.dues.filter(x => x.done).sort((a, b) => a.id - b.id).reverse();
-  let html = pending.length ? pending.map(todoRow).join('') : '<div class="empty">Nothing pending. Add a due above, e.g. <b>Maths: problem set due friday</b>.</div>';
+  let html = pending.length ? pending.map(todoRow).join('') : '<div class="empty">Nothing pending. Add a due above, e.g. <b>physics lab report due friday</b>.</div>';
   if (done.length) html += `<div class="done-head">Completed <span>${done.length}</span></div>` + done.slice(0, 12).map(todoRow).join('');
   $('#todos').innerHTML = html;
 }
@@ -310,8 +569,7 @@ function renderStats() {
 }
 
 function render() {
-  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats();
-  const sn = $('#sampleNote'); if (sn) sn.hidden = !db.sample;
+  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats(); renderStart(); previewQuick();
 }
 
 /* ---------------- course sheet (modal) ---------------- */
@@ -338,7 +596,7 @@ function renderCourse() {
       const [w, lv] = when(x.d);
       return `<div class="todo${x.done ? ' done' : ''}">
         <button class="check" data-a="${x.done ? 'undone' : 'done'}" data-i="${x.id}" title="${x.done ? 'Mark as not done' : 'Mark as done'}" aria-label="${x.done ? 'Mark as not done' : 'Mark as done'}">${x.done ? '✓' : ''}</button>
-        <div class="todo-main"><div class="todo-t">${esc(x.t)}</div><div class="todo-meta"><span class="when ${lvlClass(lv)}">${x.d === 'TBD' ? 'No date set' : fmtD(x.d) + ' · ' + w}</span></div></div>
+        <div class="todo-main"><div class="todo-t">${esc(x.t)}</div><div class="todo-meta"><span class="when ${lvlClass(lv)}">${dueStamp(x)} · ${w}</span></div></div>
         <button class="icon" data-a="deld" data-i="${x.id}" title="Delete" aria-label="Delete to-do">🗑️</button></div>`;
     }).join('')
     : '<div class="empty small">No to-dos for this course yet.</div>';
@@ -365,17 +623,13 @@ function renderCourse() {
 }
 
 /* ---------------- quick add ---------------- */
-function say(t) { const r = $('#reply'); r.hidden = false; r.textContent = t; }
-const QW = /^(what|why|how|when|where|who|which|is|are|was|were|does|do|did|can|could|should|would|will|explain|define|difference|differentiate|solve|derive|prove|tell|give|describe|summari[sz]e|compare|list|show|example|meaning)\b/i;
-const isQ = v => /\?\s*$/.test(v) || (!/^[^:?]{1,30}:\s*\S/.test(v) && QW.test(v));
 function submitQuick() {
   const v = $('#in').value.trim(); if (!v) return;
-  if (isQ(v)) {
-    if (engine) { $('#in').value = ''; return ask(v); }
-    say("That looks like a question. Turn on MILO AI under the bar to ask questions here. Nothing was saved."); return;
-  }
+  if (isQ(v) && engine) { $('#in').value = ''; previewQuick(); return ask(v); }
+  const snap = JSON.stringify(db);
   $('#in').value = '';
-  say(handle(v));
+  say(handle(v), snap);
+  previewQuick();
 }
 
 /* ---------------- events ---------------- */
@@ -395,7 +649,7 @@ document.addEventListener('submit', e => {
 
 document.addEventListener('click', e => {
   const f = e.target.closest('[data-fill]');
-  if (f) { $('#in').value = f.dataset.fill; $('#in').focus(); return; }
+  if (f) { $('#in').value = f.dataset.fill; $('#in').focus(); previewQuick(); return; }
   if (e.target.id === 'modal') { closeCourse(); return; }
   const b = e.target.closest('[data-a]');
   if (!b) return;
@@ -411,12 +665,24 @@ document.addEventListener('click', e => {
   else if (a === 'wprev') { weekOff--; daySel = null; renderTodos(); return; }
   else if (a === 'wnext') { weekOff++; daySel = null; renderTodos(); return; }
   else if (a === 'wtoday') { weekOff = 0; daySel = null; renderTodos(); return; }
+  else if (a === 'tpl') { loadTemplate(b.dataset.id); return; }
+  else if (a === 'clearstarter') { clearStarter(); return; }
+  else if (a === 'undo') { undoLast(); return; }
   else return;
   save(); render();
   if (modalSubj) renderCourse();
 });
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalSubj) closeCourse(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (modalSubj) closeCourse(); else if (document.activeElement === $('#in')) $('#in').blur(); return; }
+  if (e.key === '/' && !modalSubj && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    e.preventDefault(); $('#in').focus(); $('#quick').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+});
+$('#in').addEventListener('input', previewQuick);
+$('#fab').onclick = () => { $('#quick').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('#in').focus({ preventScroll: true }); };
 ['view', 'sf', 'd1', 'd2'].forEach(id => $('#' + id).addEventListener('change', renderSlate));
 
 /* ---------------- quiz ---------------- */
@@ -462,8 +728,8 @@ $('#fi').onchange = async e => {
     const j = JSON.parse(await e.target.files[0].text());
     if (!Array.isArray(j.topics) || !Array.isArray(j.dues)) throw 0;
     db = j;
-    delete db.sample;
-    db.nid = Math.max(1, +(db.nid || 1), ...db.topics.map(t => (+t.id || 0) + 1), ...db.dues.map(t => (+t.id || 0) + 1));
+    delete db.sample; delete db.template;
+    fixNid();
     save(); render(); say('Backup restored.');
   } catch (x) { say('That file is not a MILO backup.'); }
   e.target.value = '';
@@ -471,11 +737,196 @@ $('#fi').onchange = async e => {
 $('#wipe').onclick = () => {
   if (confirm('Erase all topics and dues on this device?')) {
     db = { topics: [], dues: [], nid: 1 };
+    weekOff = 0; daySel = null;
     save(); render(); say('All data erased.');
   }
 };
 
-/* ---------------- optional in-browser AI (no key) ---------------- */
+/* ---------------- cloud sync: Supabase row + AES-GCM lock (passphrase never leaves this device) ---------------- */
+const SYNC_WORDS = ['calm', 'brave', 'bright', 'clever', 'coral', 'crisp', 'eager', 'fable', 'gentle', 'happy', 'ivory', 'jolly', 'kind', 'lively', 'lucky', 'mango', 'merry', 'noble', 'olive', 'pearl', 'quick', 'river', 'sunny', 'tiger', 'urban', 'vivid', 'witty', 'zesty', 'amber', 'cloud', 'ember', 'frost'];
+const syncReady = () => !!(window.MILO_SYNC && window.MILO_SYNC.url && window.MILO_SYNC.key);
+const saveCfg = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); } catch (e) { } };
+function syncNote(t) { const el = $('#syncmsg'); if (el) el.textContent = t; }
+function newSyncCode() {
+  const r = crypto.getRandomValues(new Uint32Array(2));
+  return SYNC_WORDS[r[0] % SYNC_WORDS.length] + '-' + SYNC_WORDS[r[1] % SYNC_WORDS.length] + '-' + String(1000 + r[0] % 9000);
+}
+const normCode = s => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+function b64u(bytes) { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(str) {
+  str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '=';
+  const bin = atob(str), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function deriveKey(code, pass) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('milo-sync:' + code), iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(obj, code, pass) {
+  const key = await deriveKey(code, pass);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  const out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12);
+  return 'm1:' + b64u(out);
+}
+async function openSeal(blob, code, pass) {
+  let raw;
+  try { if (!/^m1:/.test(blob)) throw 0; raw = unb64u(blob.slice(3)); } catch (e) { throw new Error('bad format'); }
+  const key = await deriveKey(code, pass);
+  let pt;
+  try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12)); }
+  catch (e) { throw new Error('bad pass'); }
+  try { return JSON.parse(new TextDecoder().decode(pt)); } catch (e) { throw new Error('bad format'); }
+}
+const apiBase = () => String(window.MILO_SYNC.url).replace(/\/+$/, '');
+const apiHead = extra => Object.assign({ apikey: window.MILO_SYNC.key, Authorization: 'Bearer ' + window.MILO_SYNC.key, 'Content-Type': 'application/json' }, extra || {});
+async function cloudGet(code) {
+  const r = await fetch(apiBase() + '/rest/v1/milo_sync?code=eq.' + encodeURIComponent(code) + '&select=blob,updated_at', { headers: apiHead() });
+  if (!r.ok) throw new Error('cloud error ' + r.status);
+  const rows = await r.json();
+  return rows && rows[0] ? rows[0] : null;
+}
+async function cloudPut(code, blob, updated_at) {
+  const r = await fetch(apiBase() + '/rest/v1/milo_sync?on_conflict=code', { method: 'POST', headers: apiHead({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ code, blob, updated_at }) });
+  if (!r.ok) throw new Error('cloud error ' + r.status);
+}
+function errText(e) {
+  const m = String(e && e.message || e);
+  if (/no data/i.test(m)) return 'No planner in the cloud for this code yet. Press Upload this device first.';
+  if (/bad pass/.test(m)) return 'Wrong passphrase for this code (or the cloud copy is damaged).';
+  if (/bad format/.test(m)) return 'The cloud copy for this code is damaged. Upload from this device to fix it.';
+  if (/cloud error 40[13]/.test(m)) return 'The sync server refused the key. Check sync-config.js.';
+  if (/cloud error 404/.test(m)) return 'The sync table is missing. Run the SQL from the README in Supabase.';
+  if (/cloud error/.test(m)) return 'The sync server said: ' + m + '. Check the SQL setup in the README.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Could not reach the sync server. Check your internet connection.';
+  return m.slice(0, 120);
+}
+function syncUI() {
+  const setup = $('#syncSetup'), form = $('#syncForm'); if (!setup || !form) return;
+  const ok = syncReady();
+  setup.hidden = ok; form.hidden = !ok;
+  if (!ok) return;
+  if ($('#synccode') !== document.activeElement) $('#synccode').value = syncCfg.code || '';
+  if ($('#syncpass') !== document.activeElement) $('#syncpass').value = syncCfg.pass || '';
+  $('#syncauto').checked = !!syncCfg.auto;
+  if (syncCfg.last && !$('#syncmsg').textContent) syncNote('Last synced: ' + fmtStamp(syncCfg.last));
+}
+function syncCreds() {
+  if (!window.crypto || !crypto.subtle) { syncNote('Cloud sync needs a secure page (https). Open MILO on its https address.'); return null; }
+  const code = normCode($('#synccode').value), pass = $('#syncpass').value.trim();
+  if (code.length < 4) { syncNote('Make a sync code first (4+ letters, numbers or dashes).'); return null; }
+  if (pass.length < 4) { syncNote('Type a passphrase of 4+ characters. Use the same one on every device.'); return null; }
+  return { code, pass };
+}
+async function pushCloud(code, pass) {
+  const now = Date.now();
+  delete db.sample; delete db.template;
+  noTouch = true; db.at = now;
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
+  noTouch = false;
+  render();
+  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, nid: db.nid } }, code, pass);
+  await cloudPut(code, blob, now);
+  Object.assign(syncCfg, { code, pass, last: now }); saveCfg();
+  return now;
+}
+async function pullCloud(code, pass) {
+  const row = await cloudGet(code);
+  if (!row || !row.blob) throw new Error('no data');
+  const payload = await openSeal(row.blob, code, pass);
+  const d = payload && payload.data;
+  if (!d || !Array.isArray(d.topics) || !Array.isArray(d.dues)) throw new Error('bad format');
+  noTouch = true;
+  db = { topics: d.topics, dues: d.dues, nid: 1, at: +row.updated_at || Date.now() };
+  fixNid();
+  save(); noTouch = false;
+  Object.assign(syncCfg, { code, pass, last: +row.updated_at || Date.now() }); saveCfg();
+  weekOff = 0; daySel = null;
+  render(); syncUI();
+  return syncCfg.last;
+}
+function schedulePush() {
+  if (!syncCfg.auto || !syncCfg.code || !syncCfg.pass || !syncReady() || noTouch || db.sample || db.template) return;
+  clearTimeout(syncTimer);
+  if (syncing) { syncTimer = setTimeout(schedulePush, 2500); return; }
+  syncTimer = setTimeout(async () => {
+    if (syncing) { schedulePush(); return; }
+    syncing = true;
+    try {
+      const at = await pushCloud(syncCfg.code, syncCfg.pass);
+      syncNote('Synced ✓ · ' + fmtStamp(at));
+    } catch (e) { syncNote('Sync failed: ' + errText(e)); }
+    finally { syncing = false; }
+  }, 1800);
+}
+async function autoSyncStart() {
+  if (!syncCfg.auto || !syncCfg.code || !syncCfg.pass || !syncReady() || syncing) return;
+  const code = syncCfg.code, pass = syncCfg.pass, last = syncCfg.last || 0;
+  syncing = true;
+  try {
+    syncNote('Checking the cloud...');
+    const row = await cloudGet(code);
+    if (!row || !row.updated_at) { syncNote('No cloud copy yet.'); syncing = false; schedulePush(); return; }
+    const remote = +row.updated_at;
+    const dirty = !db.sample && !db.template && (db.at || 0) > last;
+    if (remote > last && !dirty) {
+      await pullCloud(code, pass);
+      syncNote('Updated from cloud ✓ · ' + fmtStamp(remote));
+    } else if (dirty) {
+      if (remote > (db.at || 0)) syncNote('The cloud has newer changes. Open Manage → Download from cloud to get them (this replaces this device\'s copy).');
+      else { const at = await pushCloud(code, pass); syncNote('Synced ✓ · ' + fmtStamp(at)); }
+    } else syncNote('Up to date ✓');
+  } catch (e) { syncNote('Cloud sync: ' + errText(e)); }
+  finally { syncing = false; }
+}
+$('#newcode').onclick = () => {
+  $('#synccode').value = newSyncCode();
+  syncNote('New code made. Now type a passphrase you will remember, then press Upload this device.');
+  $('#syncpass').focus();
+};
+$('#syncup').onclick = async () => {
+  const c = syncCreds(); if (!c || syncing) return;
+  if (db.sample) { syncNote('This device shows sample data. Download from the cloud to get your planner, or add your own items first.'); return; }
+  syncing = true;
+  try {
+    syncNote('Checking the cloud...');
+    const row = await cloudGet(c.code);
+    const last = syncCfg.code === c.code ? (syncCfg.last || 0) : 0;
+    if (row && +row.updated_at !== last && !confirm('The cloud already has a planner for this code. Replace it with this device\'s planner?')) { syncNote('Upload cancelled.'); return; }
+    syncNote('Locking and uploading...');
+    const now = await pushCloud(c.code, c.pass);
+    syncNote('Uploaded ✓ · ' + fmtStamp(now));
+    say('Uploaded to cloud. On your other device, type the same code and passphrase, then press Download from cloud.');
+  } catch (e) { syncNote('Upload failed: ' + errText(e)); }
+  finally { syncing = false; }
+};
+$('#syncdown').onclick = async () => {
+  const c = syncCreds(); if (!c || syncing) return;
+  const last = syncCfg.code === c.code ? (syncCfg.last || 0) : 0;
+  const dirty = !db.sample && !db.template && (db.topics.length || db.dues.length) && (db.at || 0) > last;
+  if (dirty && !confirm('This replaces the planner on this device with the cloud copy. Continue?')) return;
+  syncing = true;
+  try {
+    syncNote('Checking the cloud...');
+    const at = await pullCloud(c.code, c.pass);
+    syncNote('Downloaded ✓ · ' + fmtStamp(at));
+    say('Planner updated from the cloud.');
+  } catch (e) { syncNote('Download failed: ' + errText(e)); }
+  finally { syncing = false; }
+};
+$('#syncauto').onchange = () => {
+  syncCfg.auto = $('#syncauto').checked; saveCfg();
+  syncNote(syncCfg.auto ? 'Auto-sync is on. Changes upload after a short pause, and new devices download on open.' : 'Auto-sync is off.');
+  if (syncCfg.auto) schedulePush();
+};
+$('#syncoff').onclick = () => {
+  if (!confirm('Disconnect cloud sync on this device? Your planner stays here. Your cloud copy stays in the cloud.')) return;
+  syncCfg = {}; saveCfg(); clearTimeout(syncTimer); syncNote(''); syncUI();
+};
+
+/* ---------------- optional in-browser AI (no key, needs WebGPU) ---------------- */
 const V = '0.2.85', CDNS = [
   'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@' + V + '/lib/index.js',
   'https://esm.run/@mlc-ai/web-llm@' + V,
@@ -487,36 +938,28 @@ async function loadLib() {
   for (const u of CDNS) { try { const m = await import(u); if (m.CreateMLCEngine) return m; } catch (e) { err = e; } }
   throw new Error('could not download the AI library from any source (' + String(err && err.message || err).slice(0, 50) + '). Check your connection, or disable ad blockers and VPNs for this site');
 }
-let engine = null, busy = false;
-const MODE_OFF = 'Notes mode · <a href="#" id="aiq">Turn on MILO AI</a> to ask study doubts (optional, free, no key)';
-function setMode(x) {
-  $('#mode').innerHTML = x;
-  const q = $('#aiq');
-  if (q) q.onclick = e => { e.preventDefault(); $('#ai').click(); };
-}
+const setAI = t => { const el = $('#ais'); if (el) el.textContent = t; };
 $('#ai').onclick = async () => {
   if (busy || engine) return;
-  const st = t => {
-    $('#ais').textContent = t;
-    setMode('MILO AI · ' + esc(t) + (!busy && !engine ? ' · <a href="#" id="aiq">Try again</a>' : ''));
-  };
-  if (!navigator.gpu) { st('this browser has no WebGPU, so MILO AI is unavailable here. Notes mode still works.'); return; }
+  const st = t => setAI(t);
+  if (!navigator.gpu) { st('This browser has no WebGPU, so MILO AI is unavailable here. Quick add and every other part of MILO still work.'); return; }
   busy = true;
   try {
-    st('loading the AI library, then the model (first time is a large download)...');
+    st('Loading the AI library, then the model (first time is a large download)...');
     const { CreateMLCEngine } = await loadLib();
     engine = await CreateMLCEngine('Llama-3.2-1B-Instruct-q4f16_1-MLC', { initProgressCallback: r => st(r.text) });
     busy = false; $('#askb').hidden = false;
-    st('ready. Type a question and press Ask AI (or Enter if it starts like a question).');
+    st('Ready. Type a question and press Ask AI (or Enter if it starts like a question).');
     $('#in').placeholder = 'Ask a doubt, or log topics and dues...';
+    previewQuick();
   } catch (e) {
     busy = false; engine = null;
-    st('could not load the model (' + String(e.message || e).slice(0, 80) + '). Notes mode still works.');
+    st('Could not load the model (' + String(e.message || e).slice(0, 80) + '). Quick add and every other part of MILO still work.');
   }
 };
 $('#askb').onclick = () => {
   const v = $('#in').value.trim(); if (!v) return;
-  $('#in').value = ''; ask(v);
+  $('#in').value = ''; previewQuick(); ask(v);
 };
 async function ask(q) {
   say('Thinking...');
@@ -543,6 +986,8 @@ $('#inst').onclick = async () => {
 };
 addEventListener('appinstalled', () => { $('#inst').hidden = true; });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
+addEventListener('online', autoSyncStart);
 
-setMode(MODE_OFF);
+syncUI();
 render();
+setTimeout(autoSyncStart, 700);

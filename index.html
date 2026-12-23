@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MILO · Study Planner</title>
-<meta name="description" content="MILO is a calm study planner for students: log topics, track dues and revise on time. Your data stays on your device.">
+<meta name="description" content="MILO is a fast study planner for students: capture a topic or a due in 3 seconds. Works on PC and mobile.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="icon" href="icon-192.png">
@@ -30,22 +30,35 @@
       <h1 class="serif">Study Planner</h1>
     </div>
   </div>
-  <p class="lede">Your home page for topics, to-dos, course notes and revision. Type below like a chat. MILO sorts it for you.</p>
+  <p class="lede">Capture a topic or a due in 3 seconds. Type it like a chat — MILO finds the subject, date and time for you.</p>
 
-  <section class="card quick" aria-label="Quick add">
+  <section class="card quick" id="quick" aria-label="Quick add">
     <form class="chat" id="addform">
       <span class="spark" aria-hidden="true">✦</span>
-      <input id="in" autocomplete="off" enterkeyhint="send" aria-label="Add a topic or a due" placeholder="Try: Maths: eigenvalues intro   ·   Physics: lab report due next friday">
+      <input id="in" autocomplete="off" enterkeyhint="send" aria-label="Add a topic or a due" placeholder="Maths: eigenvalues intro   ·   physics lab report due friday 9am">
       <button id="askb" type="button" class="btn" hidden title="Send this to MILO AI">Ask AI</button>
       <button id="go" type="submit" class="btn primary">Add</button>
     </form>
     <div class="examples"><span class="muted">Try</span>
       <button type="button" class="ex" data-fill="Maths: eigenvalues intro">Maths: eigenvalues intro</button>
-      <button type="button" class="ex" data-fill="Physics: lab report due next friday">Physics: lab report due next friday</button>
-      <button type="button" class="ex" data-fill="English: essay draft due in 5 days">English: essay draft due in 5 days</button>
+      <button type="button" class="ex" data-fill="physics lab report due friday 9am">physics lab report due friday 9am</button>
+      <button type="button" class="ex" data-fill="mitosis quiz monday 10am">mitosis quiz monday 10am</button>
+      <button type="button" class="ex" data-fill="history essay due in 5 days">history essay due in 5 days</button>
     </div>
     <div id="mode" class="mode"></div>
     <div id="reply" class="reply" hidden role="status"></div>
+  </section>
+
+  <section class="card start" id="start" hidden aria-label="Starter templates">
+    <div class="start-head">
+      <div>
+        <div class="kicker">Start in one click</div>
+        <h2 class="serif" id="startTitle">Pick a starter planner</h2>
+      </div>
+      <button class="btn small danger" id="clearStarter" type="button" data-a="clearstarter" hidden>Clear in one click</button>
+    </div>
+    <p class="muted small" id="startLede"></p>
+    <div class="tpls" id="tpls"></div>
   </section>
 
   <div class="dash">
@@ -123,26 +136,51 @@
     </details>
 
     <details class="card panel">
-      <summary><span>⚙️ Manage</span><span class="sum-hint">Catch-up, backup, AI, sample data</span></summary>
+      <summary><span>⚙️ Manage</span><span class="sum-hint">Sync, backup, catch-up, AI</span></summary>
       <div class="panel-body">
+        <h3>Cloud sync <span class="muted small">optional · locked before upload</span></h3>
+        <p class="muted small">Use one sync code and passphrase on your laptop and phone. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can unlock your cloud copy without your passphrase.</p>
+        <p class="muted small" id="syncSetup" hidden>Cloud sync is not switched on for this copy of MILO yet. The site owner must make a free Supabase project, run the small SQL script in the README, then paste the project URL and anon public key into <b>sync-config.js</b>.</p>
+        <div id="syncForm">
+          <div class="bar">
+            <input type="text" id="synccode" placeholder="Sync code (e.g. quiet-otter-4821)" aria-label="Sync code" autocomplete="off" spellcheck="false" style="min-width:190px;flex:1">
+            <button class="btn small" id="newcode" type="button">New code</button>
+          </div>
+          <div class="bar">
+            <input type="password" id="syncpass" placeholder="Passphrase (same on every device)" aria-label="Passphrase" autocomplete="new-password" style="min-width:190px;flex:1">
+            <button class="btn primary" id="syncup" type="button">⬆️ Upload this device</button>
+            <button class="btn" id="syncdown" type="button">⬇️ Download from cloud</button>
+          </div>
+          <div class="bar">
+            <label class="chk"><input type="checkbox" id="syncauto"> Auto-sync this device</label>
+            <button class="btn small" id="syncoff" type="button">Disconnect</button>
+            <span id="syncmsg" class="muted small" role="status"></span>
+          </div>
+        </div>
+        <h3>Backup file</h3>
+        <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden><button class="btn danger" id="wipe">Erase all</button></div>
         <h3>Add a missed topic</h3>
         <div class="bar"><input type="date" id="md" aria-label="Date"><input type="text" id="ms" placeholder="Subject" aria-label="Subject"><input type="text" id="mt" placeholder="Topic" style="flex:1;min-width:140px" aria-label="Topic"><button class="btn primary" id="ma">Save</button></div>
-        <h3>Backup</h3>
-        <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden><button class="btn danger" id="wipe">Erase all</button></div>
-        <p class="muted small" id="sampleNote" hidden>Sample planner data is loaded so you can look around. Use <b>Erase all</b> to start with a clean planner.</p>
-        <h3>MILO AI <span class="muted small">optional</span></h3>
-        <p class="muted small">Downloads a small open model that runs inside your browser. It needs no key and no server. The first download is large, it needs a browser with WebGPU, and it is slower than cloud AI. Without it, MILO still organises topics and dues.</p>
-        <div class="bar"><button class="btn" id="ai">Enable MILO AI</button><span id="ais" class="muted small"></span></div>
+        <details class="adv">
+          <summary>🧩 MILO AI — optional, needs WebGPU</summary>
+          <div class="adv-body">
+            <p class="muted small">MILO works fully without AI: the quick-add bar reads your text with rules. This extra downloads a small open model into this browser (no key, no server). It is a big download, many phones and older laptops cannot run it, and it is slower than cloud AI.</p>
+            <div class="bar"><button class="btn" id="ai" type="button">Enable MILO AI</button><span id="ais" class="muted small"></span></div>
+          </div>
+        </details>
       </div>
     </details>
   </div>
 
-  <footer class="foot">Your data stays on this device. Use Backup to move it. Built by RootSpace Studio.<br>Install: Chrome and Edge show an install button above. On iPhone, tap Share, then Add to Home Screen.</footer>
+  <footer class="foot">Your data stays on this device unless you turn on Cloud sync. Use Backup for a file copy. Built by RootSpace Studio.<br>Install: Chrome and Edge show an install button above. On iPhone, tap Share, then Add to Home Screen.</footer>
 </div>
+
+<button class="fab" id="fab" type="button" aria-label="Quick add to planner" title="Quick add">＋</button>
 
 <div class="modal" id="modal" hidden>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Course details"></div>
 </div>
+<script src="sync-config.js"></script>
 <script src="app.js" defer></script>
 </body>
 </html>
