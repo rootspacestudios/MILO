@@ -36,7 +36,6 @@
     <form class="chat" id="addform">
       <span class="spark" aria-hidden="true">✦</span>
       <input id="in" autocomplete="off" enterkeyhint="send" aria-label="Add a topic or a due" placeholder="Maths: eigenvalues intro   ·   physics lab report due friday 9am">
-      <button id="askb" type="button" class="btn" hidden title="Send this to MILO AI">Ask AI</button>
       <button id="go" type="submit" class="btn primary">Add</button>
     </form>
     <div class="examples"><span class="muted">Try</span>
@@ -136,7 +135,7 @@
     </details>
 
     <details class="card panel">
-      <summary><span>⚙️ Manage</span><span class="sum-hint">Sync, backup, catch-up, AI</span></summary>
+      <summary><span>⚙️ Manage</span><span class="sum-hint">Sync, backup, catch-up</span></summary>
       <div class="panel-body">
         <h3>Cloud sync <span class="muted small">optional · locked before upload</span></h3>
         <p class="muted small">Use one sync code and passphrase on your laptop and phone. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can unlock your cloud copy without your passphrase.</p>
@@ -161,13 +160,6 @@
         <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden><button class="btn danger" id="wipe">Erase all</button></div>
         <h3>Add a missed topic</h3>
         <div class="bar"><input type="date" id="md" aria-label="Date"><input type="text" id="ms" placeholder="Subject" aria-label="Subject"><input type="text" id="mt" placeholder="Topic" style="flex:1;min-width:140px" aria-label="Topic"><button class="btn primary" id="ma">Save</button></div>
-        <details class="adv">
-          <summary>🧩 MILO AI — optional, needs WebGPU</summary>
-          <div class="adv-body">
-            <p class="muted small">MILO works fully without AI: the quick-add bar reads your text with rules. This extra downloads a small open model into this browser (no key, no server). It is a big download, many phones and older laptops cannot run it, and it is slower than cloud AI.</p>
-            <div class="bar"><button class="btn" id="ai" type="button">Enable MILO AI</button><span id="ais" class="muted small"></span></div>
-          </div>
-        </details>
       </div>
     </details>
   </div>

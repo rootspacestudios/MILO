@@ -24,7 +24,6 @@ const SYNC_KEY = 'milo_sync_v1';
 let syncCfg = {};
 try { const j = JSON.parse(localStorage.getItem(SYNC_KEY)); if (j && typeof j === 'object') syncCfg = j; } catch (e) { syncCfg = {}; }
 let syncTimer = 0, syncing = false, noTouch = false;
-let engine = null, busy = false;
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
 const hadData = !!(db && Array.isArray(db.topics) && Array.isArray(db.dues));
@@ -90,20 +89,6 @@ const TEMPLATES = [
     U('Basic Electrical', 'Quiz: Ohm\'s law and networks', 5, false, '09:00');
     U('Communication Skills', 'Presentation: my home town', 7);
     U('Mathematics I', 'Watch: matrices recap', -1, true);
-  } },
-  { id: 'premed', name: 'Pre-Med', emoji: '🩺', build: (T, U) => {
-    T('Biology', 'Cell cycle and mitosis', 0);
-    T('Chemistry', 'Chemical bonding: VSEPR theory', 0);
-    T('Anatomy', 'Bones of the upper limb', 1);
-    T('Physics', 'Optics: lens formula', 2);
-    T('Psychology', 'Classical conditioning', 3);
-    T('Organic Chemistry', 'Isomerism: chain and position', 7);
-    U('Biology', 'Quiz: mitosis and meiosis', 1, false, '08:00');
-    U('Chemistry', 'Problem set: mole concept', 2);
-    U('Anatomy', 'Lab: identify upper limb bones', 4);
-    U('Organic Chemistry', 'Reading: reaction mechanisms', 6);
-    U('Physics', 'Numericals: lenses and mirrors', -1);
-    U('Biology', 'Watch: cell division video', -2, true);
   } },
   { id: 'school', name: 'Class 12 Science', emoji: '🎒', build: (T, U) => {
     T('Physics', 'Current electricity: numericals', 0);
@@ -241,8 +226,6 @@ function canonSubj(s) {
   const hit = subjectsList().find(c => normSubj(c.s) === n);
   return hit ? hit.s : s;
 }
-const QW = /^(what|why|how|when|where|who|which|is|are|was|were|does|do|did|can|could|should|would|will|explain|define|difference|differentiate|solve|derive|prove|tell|give|describe|summari[sz]e|compare|list|show|example|meaning)\b/i;
-const isQ = v => /\?\s*$/.test(v) || (!/^[^:?]{1,30}:\s*\S/.test(v) && QW.test(v));
 function looksLikeSubject(s) {
   s = String(s).trim();
   if (!/^[\p{L}][\p{L}\s.&+#-]{0,31}$/u.test(s)) return false;
@@ -269,17 +252,17 @@ function inferSubject(text) {
 function readLines(text, forcedSubj) {
   let last = null; const out = [];
   for (const line of String(text).split(/\n+/).map(x => x.trim()).filter(Boolean)) {
-    let subj = forcedSubj || last, raw = line, explicit = false, m;
+    let subj = forcedSubj || last, raw = line, m;
     raw = raw.replace(/^[-*•]\s+/, '');
     if (m = raw.match(/^([^:]{1,32}):\s*(.+)$/)) {
       const pre = m[1].trim();
       if (forcedSubj) { if (normSubj(pre) === normSubj(forcedSubj)) raw = m[2].trim(); }
-      else if (looksLikeSubject(pre)) { subj = canonSubj(pre); raw = m[2].trim(); explicit = true; last = subj; }
+      else if (looksLikeSubject(pre)) { subj = canonSubj(pre); raw = m[2].trim(); last = subj; }
     }
     if (!subj) subj = inferSubject(raw);
     const date = parseDate(raw), tm = parseTime(raw);
     const isDue = DUE_STRONG.test(raw) || (!!date && date !== today());
-    out.push({ subj, body: raw, date, tm, isDue, explicit, question: isQ(line) });
+    out.push({ subj, body: raw, date, tm, isDue });
   }
   return out;
 }
@@ -398,7 +381,7 @@ function previewQuick() {
     return;
   }
   const items = readLines(v); const p = items[0];
-  const what = p.isDue ? 'Due' : (p.question && engine ? 'Ask AI' : 'Topic');
+  const what = p.isDue ? 'Due' : 'Topic';
   const tail = p.isDue ? (p.date ? fmtD(p.date) + (p.tm ? ' ' + p.tm : '') : 'no date yet') : 'today';
   const more = items.length > 1 ? ' · +' + (items.length - 1) + ' more line' + (items.length > 2 ? 's' : '') : '';
   el.innerHTML = `MILO reads: <b>${esc(what)}</b> · <b>${esc(p.subj)}</b> · ${esc(tail)}${more}`;
@@ -625,7 +608,6 @@ function renderCourse() {
 /* ---------------- quick add ---------------- */
 function submitQuick() {
   const v = $('#in').value.trim(); if (!v) return;
-  if (isQ(v) && engine) { $('#in').value = ''; previewQuick(); return ask(v); }
   const snap = JSON.stringify(db);
   $('#in').value = '';
   say(handle(v), snap);
@@ -925,54 +907,6 @@ $('#syncoff').onclick = () => {
   if (!confirm('Disconnect cloud sync on this device? Your planner stays here. Your cloud copy stays in the cloud.')) return;
   syncCfg = {}; saveCfg(); clearTimeout(syncTimer); syncNote(''); syncUI();
 };
-
-/* ---------------- optional in-browser AI (no key, needs WebGPU) ---------------- */
-const V = '0.2.85', CDNS = [
-  'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@' + V + '/lib/index.js',
-  'https://esm.run/@mlc-ai/web-llm@' + V,
-  'https://unpkg.com/@mlc-ai/web-llm@' + V + '/lib/index.js',
-  'https://esm.sh/@mlc-ai/web-llm@' + V
-];
-async function loadLib() {
-  let err;
-  for (const u of CDNS) { try { const m = await import(u); if (m.CreateMLCEngine) return m; } catch (e) { err = e; } }
-  throw new Error('could not download the AI library from any source (' + String(err && err.message || err).slice(0, 50) + '). Check your connection, or disable ad blockers and VPNs for this site');
-}
-const setAI = t => { const el = $('#ais'); if (el) el.textContent = t; };
-$('#ai').onclick = async () => {
-  if (busy || engine) return;
-  const st = t => setAI(t);
-  if (!navigator.gpu) { st('This browser has no WebGPU, so MILO AI is unavailable here. Quick add and every other part of MILO still work.'); return; }
-  busy = true;
-  try {
-    st('Loading the AI library, then the model (first time is a large download)...');
-    const { CreateMLCEngine } = await loadLib();
-    engine = await CreateMLCEngine('Llama-3.2-1B-Instruct-q4f16_1-MLC', { initProgressCallback: r => st(r.text) });
-    busy = false; $('#askb').hidden = false;
-    st('Ready. Type a question and press Ask AI (or Enter if it starts like a question).');
-    $('#in').placeholder = 'Ask a doubt, or log topics and dues...';
-    previewQuick();
-  } catch (e) {
-    busy = false; engine = null;
-    st('Could not load the model (' + String(e.message || e).slice(0, 80) + '). Quick add and every other part of MILO still work.');
-  }
-};
-$('#askb').onclick = () => {
-  const v = $('#in').value.trim(); if (!v) return;
-  $('#in').value = ''; previewQuick(); ask(v);
-};
-async function ask(q) {
-  say('Thinking...');
-  try {
-    const r = await engine.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are MILO, a friendly study helper. Explain clearly with one short example, under 150 words.' },
-        { role: 'user', content: q }
-      ]
-    });
-    say(r.choices[0].message.content);
-  } catch (e) { say('The AI hit an error. Try again.'); }
-}
 
 /* ---------------- install / service worker / start ---------------- */
 let dp;

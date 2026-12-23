@@ -66,7 +66,7 @@ a{color:var(--teal)}
 .start-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .start-head h2{font-size:22px;line-height:1.2;margin-top:2px}
 .start .small{margin-bottom:12px;max-width:720px}
-.tpls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .tpl{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 11px;border:1px solid var(--line);border-radius:13px;background:#fff;color:var(--ink);min-width:0;transition:border-color .15s,box-shadow .15s,transform .1s}
 .tpl:hover{border-color:var(--teal);box-shadow:0 8px 18px rgba(15,118,110,.12);transform:translateY(-1px)}
 .tpl.on{border-color:var(--teal);box-shadow:0 0 0 2px rgba(15,118,110,.16)}
@@ -208,13 +208,6 @@ select:focus,input[type=date]:focus,input[type=text]:focus{border-color:var(--te
 .panel-body p{margin-bottom:8px}
 .chk{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:#4a453b;cursor:pointer}
 .chk input{width:16px;height:16px;accent-color:var(--teal);margin:0}
-.adv{border:1px solid var(--line);border-radius:12px;margin-top:18px;background:#faf7f1}
-.adv summary{padding:10px 12px;font-weight:700;font-size:13.5px;cursor:pointer;list-style:none;user-select:none}
-.adv summary::-webkit-details-marker{display:none}
-.adv summary::after{content:"＋";float:right;color:var(--muted);font-weight:600}
-.adv[open] summary::after{content:"－"}
-.adv-body{padding:0 12px 12px}
-.adv-body p{margin-bottom:8px}
 
 /* quiz */
 .q{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;font-size:14.5px;line-height:1.5}
@@ -257,6 +250,7 @@ select:focus,input[type=date]:focus,input[type=text]:focus{border-color:var(--te
   .right{order:2}
   .sticky{order:3;transform:rotate(-.8deg)}
   .tpls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tpl:last-child:nth-child(odd){grid-column:1/-1}
 }
 
 /* mobile */
