@@ -2,7 +2,7 @@
 
 A fast, zero-friction study planner built by a student, for students. Works on PC and mobile.
 
-**Live app:** https://rootspacestudios.github.io/MILO/
+**Live app:** https://milo-study-planner-xc1gp6.freebuff.site/
 
 ## What it does
 - **3-second capture:** type `Maths: eigenvalues intro` to log a topic, or `physics lab report due friday 9am` to add a due. You do not need to write the subject in front — MILO reads the subject, date, time and "due" words from your text, shows a live preview of what it understood, and lets you Undo.
@@ -12,14 +12,26 @@ A fast, zero-friction study planner built by a student, for students. Works on P
 - **To-do's:** week strip, times, overdue warnings, done list
 - **Upcoming dues** sticky note
 - **Study log:** filter topics by day, week, custom range or subject
-- **Extras:** fill-in-the-blank quiz, insights, catch-up entry, backup file, optional cloud sync
+- **Extras:** fill-in-the-blank quiz, insights, catch-up entry, backup file, cloud sync
 - Installable as an app; works offline after the first visit
 
-## Cloud sync (optional, one-time setup by the site owner)
+## Cloud sync (on, works on phone and PC)
 MILO locks your notes in the browser with AES-GCM before upload (key from your passphrase via PBKDF2). The cloud only stores locked text. The sync code is just a row name, not a secret.
 
-1. Make a free project at https://supabase.com (free tier is enough).
-2. In **SQL Editor**, run this script:
+The hosted site serves a small sync endpoint (`/api/sync` in `server.js`) that saves the locked text in the site's own database (`SYNC_DB`, a Cloudflare D1 table `milo_sync`). No extra account or keys are needed. The table is created by the worker on first use. Requests from other sites are refused, and the endpoint only accepts small locked blobs (`m1:...`).
+
+**How a student turns it on:**
+1. Open **Manage → Cloud sync**.
+2. Press **New code**, type a passphrase you will remember, then press **Upload this device**.
+3. On the other device (phone or PC), open the same site, go to **Manage → Cloud sync**, type the same code and passphrase, press **Download from cloud**, then tick **Auto-sync this device**.
+4. Tick **Auto-sync this device** on the first device too.
+
+Notes:
+- Tell students to use a passphrase of a few words. A weak passphrase can be guessed by anyone who gets the locked text.
+- If a student forgets the passphrase, nobody can unlock the cloud copy. Tell them to keep a backup file too.
+- Auto-sync uploads changes after a short pause. On open, it downloads when the cloud copy is newer and this device has no unsynced changes. If both changed, it does not overwrite; it asks the student to press **Download from cloud**.
+- The GitHub Pages copy of MILO has no sync server. Sync works on the hosted site above.
+- To use Supabase instead, fill in `url` and `key` in `sync-config.js` and run the SQL below in the Supabase SQL Editor:
 
 ```sql
 create table if not exists public.milo_sync (
@@ -33,19 +45,15 @@ create policy "milo_sync_insert" on public.milo_sync for insert with check (true
 create policy "milo_sync_update" on public.milo_sync for update using (true) with check (true);
 ```
 
-3. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
-4. Paste them into `sync-config.js`:
+## Deploying the hosted site
+The site is published with Freebuff Sites. `deploy.json` lists `dist/` as the asset folder and `dist/server.js` as the worker.
+After you edit app files, refresh the copy and deploy preview, then production:
 
-```js
-window.MILO_SYNC = window.MILO_SYNC || { url: 'https://YOUR-PROJECT.supabase.co', key: 'YOUR-ANON-PUBLIC-KEY' };
+```sh
+mkdir -p dist && cp -r index.html app.js styles.css sync-config.js sw.js manifest.webmanifest README.md assets *.png server.js dist/
 ```
 
-5. Deploy. Students then open **Manage → Cloud sync**, press **New code**, type a passphrase, press **Upload this device**. On the second device they type the same code and passphrase, press **Download from cloud**, and tick **Auto-sync**.
-
-Notes:
-- The anon key is public by design. Keep the RLS policies above, and tell students to use a passphrase of a few words. A weak passphrase can be guessed by anyone who reads the table.
-- If a student forgets the passphrase, nobody can unlock the cloud copy. Tell them to keep a backup file too.
-- Auto-sync uploads changes after a short pause. On open, it downloads when the cloud copy is newer and this device has no unsynced changes. If both changed, it does not overwrite; it asks the student to press **Download from cloud**.
+Site id, preview and production URLs are in `site.json`.
 
 ## Backup file
 Everything stays on the device unless cloud sync is on. **Manage → Download backup / Restore backup** moves data as a JSON file.

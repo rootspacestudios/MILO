@@ -1,5 +1,5 @@
 /* MILO cloud sync settings (optional).
-   Leave both values empty to run MILO as a local-only planner.
-   To switch sync on: make a free Supabase project, run the SQL from README.md,
-   then paste the Project URL and the anon public key below and deploy. */
+   The hosted MILO site has cloud sync built in (it uses the site's own store).
+   Leave both values empty to use the built-in sync.
+   To use a Supabase project instead, fill in its Project URL and anon public key. */
 window.MILO_SYNC = window.MILO_SYNC || { url: '', key: '' };

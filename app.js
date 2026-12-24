@@ -724,9 +724,10 @@ $('#wipe').onclick = () => {
   }
 };
 
-/* ---------------- cloud sync: Supabase row + AES-GCM lock (passphrase never leaves this device) ---------------- */
+/* ---------------- cloud sync: locked blob in the site store (or Supabase when configured) + AES-GCM lock (passphrase never leaves this device) ---------------- */
 const SYNC_WORDS = ['calm', 'brave', 'bright', 'clever', 'coral', 'crisp', 'eager', 'fable', 'gentle', 'happy', 'ivory', 'jolly', 'kind', 'lively', 'lucky', 'mango', 'merry', 'noble', 'olive', 'pearl', 'quick', 'river', 'sunny', 'tiger', 'urban', 'vivid', 'witty', 'zesty', 'amber', 'cloud', 'ember', 'frost'];
-const syncReady = () => !!(window.MILO_SYNC && window.MILO_SYNC.url && window.MILO_SYNC.key);
+const builtinSync = !(window.MILO_SYNC && (window.MILO_SYNC.url || window.MILO_SYNC.key));
+const syncReady = () => builtinSync || !!(window.MILO_SYNC && window.MILO_SYNC.url && window.MILO_SYNC.key);
 const saveCfg = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); } catch (e) { } };
 function syncNote(t) { const el = $('#syncmsg'); if (el) el.textContent = t; }
 function newSyncCode() {
@@ -765,13 +766,23 @@ async function openSeal(blob, code, pass) {
 const apiBase = () => String(window.MILO_SYNC.url).replace(/\/+$/, '');
 const apiHead = extra => Object.assign({ apikey: window.MILO_SYNC.key, Authorization: 'Bearer ' + window.MILO_SYNC.key, 'Content-Type': 'application/json' }, extra || {});
 async function cloudGet(code) {
-  const r = await fetch(apiBase() + '/rest/v1/milo_sync?code=eq.' + encodeURIComponent(code) + '&select=blob,updated_at', { headers: apiHead() });
+  let r;
+  if (builtinSync) r = await fetch('/api/sync?code=' + encodeURIComponent(code), { cache: 'no-store' });
+  else r = await fetch(apiBase() + '/rest/v1/milo_sync?code=eq.' + encodeURIComponent(code) + '&select=blob,updated_at', { headers: apiHead() });
+  if (r.status === 404) {
+    // Our own store says "no copy" in JSON. Any other 404 means this copy has no sync server.
+    if (builtinSync && !/json/i.test(r.headers.get('content-type') || '')) throw new Error('cloud error 404');
+    return null;
+  }
   if (!r.ok) throw new Error('cloud error ' + r.status);
-  const rows = await r.json();
-  return rows && rows[0] ? rows[0] : null;
+  const j = await r.json();
+  if (builtinSync) return j && j.blob ? j : null;
+  return j && j[0] ? j[0] : null;
 }
 async function cloudPut(code, blob, updated_at) {
-  const r = await fetch(apiBase() + '/rest/v1/milo_sync?on_conflict=code', { method: 'POST', headers: apiHead({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ code, blob, updated_at }) });
+  let r;
+  if (builtinSync) r = await fetch('/api/sync?code=' + encodeURIComponent(code), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blob, updated_at }) });
+  else r = await fetch(apiBase() + '/rest/v1/milo_sync?on_conflict=code', { method: 'POST', headers: apiHead({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ code, blob, updated_at }) });
   if (!r.ok) throw new Error('cloud error ' + r.status);
 }
 function errText(e) {
@@ -779,9 +790,11 @@ function errText(e) {
   if (/no data/i.test(m)) return 'No planner in the cloud for this code yet. Press Upload this device first.';
   if (/bad pass/.test(m)) return 'Wrong passphrase for this code (or the cloud copy is damaged).';
   if (/bad format/.test(m)) return 'The cloud copy for this code is damaged. Upload from this device to fix it.';
-  if (/cloud error 40[13]/.test(m)) return 'The sync server refused the key. Check sync-config.js.';
-  if (/cloud error 404/.test(m)) return 'The sync table is missing. Run the SQL from the README in Supabase.';
-  if (/cloud error/.test(m)) return 'The sync server said: ' + m + '. Check the SQL setup in the README.';
+  if (/cloud error 40[13]/.test(m)) return 'The sync server refused this request. Reload the page and try again.';
+  if (/cloud error 404/.test(m)) return 'Cloud sync is not switched on for this copy of MILO. Open the hosted MILO site to use sync.';
+  if (/cloud error 413/.test(m)) return 'This planner is too large to sync.';
+  if (/cloud error 503/.test(m)) return 'Cloud sync is not ready on this site yet. Try again soon.';
+  if (/cloud error/.test(m)) return 'The sync server had a problem (' + m + '). Try again in a moment.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Could not reach the sync server. Check your internet connection.';
   return m.slice(0, 120);
 }
@@ -870,7 +883,9 @@ $('#newcode').onclick = () => {
 };
 $('#syncup').onclick = async () => {
   const c = syncCreds(); if (!c || syncing) return;
-  if (db.sample) { syncNote('This device shows sample data. Download from the cloud to get your planner, or add your own items first.'); return; }
+  if (db.sample || db.template) {
+    if (!confirm('This device still shows a starter planner. Upload it as your own planner? You can edit or clear items on any device later.')) { syncNote('Upload cancelled.'); return; }
+  }
   syncing = true;
   try {
     syncNote('Checking the cloud...');

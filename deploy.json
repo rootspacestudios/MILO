@@ -1,0 +1,13 @@
+{
+  "entrypoint": "server.js",
+  "compatibilityDate": "2026-12-24",
+  "modules": [
+    {
+      "name": "server.js",
+      "type": "esm",
+      "path": "dist/server.js"
+    }
+  ],
+  "assetsDirectory": "dist",
+  "spa": false
+}
