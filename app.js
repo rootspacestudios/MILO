@@ -22,7 +22,10 @@ const fmtStamp = ts => { const d = new Date(ts); return d.getDate() + ' ' + M3[d
 const KEY = 'milo_v3';
 const SYNC_KEY = 'milo_sync_v1';
 let syncCfg = {};
-try { const j = JSON.parse(localStorage.getItem(SYNC_KEY)); if (j && typeof j === 'object') syncCfg = j; } catch (e) { syncCfg = {}; }
+try {
+  const j = JSON.parse(localStorage.getItem(SYNC_KEY));
+  if (j && typeof j === 'object' && j.user && j.token && j.key && j.verifier) syncCfg = j;
+} catch (e) { syncCfg = {}; }
 let syncTimer = 0, syncing = false, noTouch = false;
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
@@ -672,17 +675,11 @@ $('#wipe').onclick = () => {
   }
 };
 
-/* ---------------- cloud sync: locked blob in the site store (or Supabase when configured) + AES-GCM lock (passphrase never leaves this device) ---------------- */
-const SYNC_WORDS = ['calm', 'brave', 'bright', 'clever', 'coral', 'crisp', 'eager', 'fable', 'gentle', 'happy', 'ivory', 'jolly', 'kind', 'lively', 'lucky', 'mango', 'merry', 'noble', 'olive', 'pearl', 'quick', 'river', 'sunny', 'tiger', 'urban', 'vivid', 'witty', 'zesty', 'amber', 'cloud', 'ember', 'frost'];
-const builtinSync = !(window.MILO_SYNC && (window.MILO_SYNC.url || window.MILO_SYNC.key));
-const syncReady = () => builtinSync || !!(window.MILO_SYNC && window.MILO_SYNC.url && window.MILO_SYNC.key);
+/* ---------------- cloud sync: account (name + password) + locked blob in the site store + AES-GCM lock (password never leaves this device) ---------------- */
+const syncReady = () => !(window.MILO_SYNC && (window.MILO_SYNC.url || window.MILO_SYNC.key));
+const syncSignedIn = () => !!(syncReady() && syncCfg.user && syncCfg.token && syncCfg.key);
 const saveCfg = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); } catch (e) { } };
 function syncNote(t) { const el = $('#syncmsg'); if (el) el.textContent = t; }
-function newSyncCode() {
-  const r = crypto.getRandomValues(new Uint32Array(2));
-  return SYNC_WORDS[r[0] % SYNC_WORDS.length] + '-' + SYNC_WORDS[r[1] % SYNC_WORDS.length] + '-' + String(1000 + r[0] % 9000);
-}
-const normCode = s => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function b64u(bytes) { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function unb64u(str) {
   str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '=';
@@ -690,54 +687,66 @@ function unb64u(str) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
-async function deriveKey(code, pass) {
+async function deriveBits(pass, salt) {
   const enc = new TextEncoder();
-  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('milo-sync:' + code), iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: 150000, hash: 'SHA-256' }, base, 256));
 }
-async function seal(obj, code, pass) {
-  const key = await deriveKey(code, pass);
+async function makeKeys(user, pass) {
+  // Two separate keys from one password: one locks the notes (never sent), one proves who you are.
+  return {
+    key: b64u(await deriveBits(pass, 'milo-enc:' + user)),
+    verifier: b64u(await deriveBits(pass, 'milo-auth:' + user))
+  };
+}
+async function encKey() { return crypto.subtle.importKey('raw', unb64u(syncCfg.key), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function seal(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await encKey(), new TextEncoder().encode(JSON.stringify(obj)));
   const out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12);
   return 'm1:' + b64u(out);
 }
-async function openSeal(blob, code, pass) {
+async function openSeal(blob) {
   let raw;
   try { if (!/^m1:/.test(blob)) throw 0; raw = unb64u(blob.slice(3)); } catch (e) { throw new Error('bad format'); }
-  const key = await deriveKey(code, pass);
   let pt;
-  try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12)); }
+  try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, await encKey(), raw.slice(12)); }
   catch (e) { throw new Error('bad pass'); }
   try { return JSON.parse(new TextDecoder().decode(pt)); } catch (e) { throw new Error('bad format'); }
 }
-const apiBase = () => String(window.MILO_SYNC.url).replace(/\/+$/, '');
-const apiHead = extra => Object.assign({ apikey: window.MILO_SYNC.key, Authorization: 'Bearer ' + window.MILO_SYNC.key, 'Content-Type': 'application/json' }, extra || {});
-async function cloudGet(code) {
-  let r;
-  if (builtinSync) r = await fetch('/api/sync?code=' + encodeURIComponent(code), { cache: 'no-store' });
-  else r = await fetch(apiBase() + '/rest/v1/milo_sync?code=eq.' + encodeURIComponent(code) + '&select=blob,updated_at', { headers: apiHead() });
-  if (r.status === 404) {
-    // Our own store says "no copy" in JSON. Any other 404 means this copy has no sync server.
-    if (builtinSync && !/json/i.test(r.headers.get('content-type') || '')) throw new Error('cloud error 404');
-    return null;
-  }
-  if (!r.ok) throw new Error('cloud error ' + r.status);
-  const j = await r.json();
-  if (builtinSync) return j && j.blob ? j : null;
-  return j && j[0] ? j[0] : null;
+async function acct(path, method, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch('/api/account' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  let j = {}; try { j = await r.json(); } catch (e) { }
+  return { ok: r.ok, status: r.status, j: j || {} };
 }
-async function cloudPut(code, blob, updated_at) {
-  let r;
-  if (builtinSync) r = await fetch('/api/sync?code=' + encodeURIComponent(code), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blob, updated_at }) });
-  else r = await fetch(apiBase() + '/rest/v1/milo_sync?on_conflict=code', { method: 'POST', headers: apiHead({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ code, blob, updated_at }) });
-  if (!r.ok) throw new Error('cloud error ' + r.status);
+async function acctAuthed(method, body) {
+  let r = await acct('', method, body, syncCfg.token);
+  if (r.status === 401 && syncCfg.user && syncCfg.verifier) {
+    // Session ended (or the store was reset): get a new one with the saved proof, then try once more.
+    const s = await acct('/signin', 'POST', { user: syncCfg.user, verifier: syncCfg.verifier });
+    if (s.ok && s.j.token) { syncCfg.token = s.j.token; saveCfg(); r = await acct('', method, body, syncCfg.token); }
+  }
+  return r;
+}
+function acctErr(r, authed) {
+  if (r.status === 401) return new Error(authed ? 'auth' : 'bad password');
+  if (r.status === 409) return new Error('name taken');
+  if (r.status === 400) return new Error('bad request');
+  if (r.status === 413) return new Error('cloud error 413');
+  if (r.status === 503) return new Error('cloud error 503');
+  return new Error('cloud error ' + r.status);
 }
 function errText(e) {
   const m = String(e && e.message || e);
-  if (/no data/i.test(m)) return 'No planner in the cloud for this code yet. Press Upload this device first.';
-  if (/bad pass/.test(m)) return 'Wrong passphrase for this code (or the cloud copy is damaged).';
-  if (/bad format/.test(m)) return 'The cloud copy for this code is damaged. Upload from this device to fix it.';
+  if (/bad password/.test(m)) return 'Wrong name or password. Check both and try again.';
+  if (/name taken/.test(m)) return 'That name is already used. Sign in with it instead, or pick another name.';
+  if (/^auth$/.test(m) || /cloud error 401/.test(m)) return 'You are signed out. Sign in again.';
+  if (/no data/.test(m)) return 'No planner in the cloud for this account yet.';
+  if (/bad pass/.test(m)) return 'The cloud copy cannot be unlocked with this password.';
+  if (/bad format/.test(m)) return 'The cloud copy is damaged.';
+  if (/^bad /.test(m)) return 'Check the name and password, then try again.';
   if (/cloud error 40[13]/.test(m)) return 'The sync server refused this request. Reload the page and try again.';
   if (/cloud error 404/.test(m)) return 'Cloud sync is not switched on for this copy of MILO. Open the hosted MILO site to use sync.';
   if (/cloud error 413/.test(m)) return 'This planner is too large to sync.';
@@ -751,124 +760,144 @@ function syncUI() {
   const ok = syncReady();
   setup.hidden = ok; form.hidden = !ok;
   if (!ok) return;
-  if ($('#synccode') !== document.activeElement) $('#synccode').value = syncCfg.code || '';
-  if ($('#syncpass') !== document.activeElement) $('#syncpass').value = syncCfg.pass || '';
-  $('#syncauto').checked = !!syncCfg.auto;
-  if (syncCfg.last && !$('#syncmsg').textContent) syncNote('Last synced: ' + fmtStamp(syncCfg.last));
+  const on = syncSignedIn();
+  $('#syncIn').hidden = on; $('#syncOn').hidden = !on;
+  if (on) {
+    $('#syncwho').textContent = 'Signed in as ' + syncCfg.user;
+    $('#syncauto').checked = !!syncCfg.auto;
+    if (syncCfg.last && !$('#syncmsg').textContent) syncNote('Last synced: ' + fmtStamp(syncCfg.last));
+  } else if ($('#syncuser') !== document.activeElement && !$('#syncuser').value) {
+    $('#syncuser').value = syncCfg.user || '';
+  }
 }
-function syncCreds() {
+function accountCreds() {
   if (!window.crypto || !crypto.subtle) { syncNote('Cloud sync needs a secure page (https). Open MILO on its https address.'); return null; }
-  const code = normCode($('#synccode').value), pass = $('#syncpass').value.trim();
-  if (code.length < 4) { syncNote('Make a sync code first (4+ letters, numbers or dashes).'); return null; }
-  if (pass.length < 4) { syncNote('Type a passphrase of 4+ characters. Use the same one on every device.'); return null; }
-  return { code, pass };
+  const user = $('#syncuser').value.trim().toLowerCase(), pass = $('#syncpass').value;
+  if (!/^[a-z0-9_]{3,20}$/.test(user)) { syncNote('Name: use 3 to 20 letters, numbers or _ (no spaces).'); $('#syncuser').focus(); return null; }
+  if (pass.length < 8) { syncNote('Password: use 8 or more characters.'); $('#syncpass').focus(); return null; }
+  return { user, pass };
 }
-async function pushCloud(code, pass) {
+async function pushCloud() {
   const now = Date.now();
   delete db.sample; delete db.template;
   noTouch = true; db.at = now;
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
   noTouch = false;
   render();
-  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, courses: db.courses || [], nid: db.nid } }, code, pass);
-  await cloudPut(code, blob, now);
-  Object.assign(syncCfg, { code, pass, last: now }); saveCfg();
+  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, courses: db.courses || [], nid: db.nid } });
+  const r = await acctAuthed('PUT', { blob, updated_at: now });
+  if (!r.ok) throw acctErr(r, true);
+  syncCfg.last = now; saveCfg();
   return now;
 }
-async function pullCloud(code, pass) {
-  const row = await cloudGet(code);
+async function pullCloud() {
+  const r = await acctAuthed('GET');
+  if (!r.ok) throw acctErr(r, true);
+  const row = r.j;
   if (!row || !row.blob) throw new Error('no data');
-  const payload = await openSeal(row.blob, code, pass);
+  const payload = await openSeal(row.blob);
   const d = payload && payload.data;
   if (!d || !Array.isArray(d.topics) || !Array.isArray(d.dues)) throw new Error('bad format');
   noTouch = true;
   db = { topics: d.topics, dues: d.dues, courses: Array.isArray(d.courses) ? d.courses : [], nid: 1, at: +row.updated_at || Date.now() };
   fixNid();
   save(); noTouch = false;
-  Object.assign(syncCfg, { code, pass, last: +row.updated_at || Date.now() }); saveCfg();
+  syncCfg.last = +row.updated_at || Date.now(); saveCfg();
   weekOff = 0; daySel = null;
   render(); syncUI();
   return syncCfg.last;
 }
+async function syncNow(manual) {
+  if (!syncSignedIn() || syncing) return;
+  const last = syncCfg.last || 0;
+  syncing = true;
+  try {
+    syncNote('Checking the cloud...');
+    const r = await acctAuthed('GET');
+    if (!r.ok) throw acctErr(r, true);
+    const remote = +r.j.updated_at || 0, has = !!r.j.blob;
+    const dirty = !db.sample && !db.template && (db.at || 0) > last;
+    if (has && remote > last && !dirty) {
+      await pullCloud();
+      syncNote('Updated from cloud ✓ · ' + fmtStamp(remote));
+    } else if (!has || dirty) {
+      const clash = has && remote > (db.at || 0);
+      if (clash && !manual) {
+        syncNote('The cloud copy is newer than this device. Press Sync now to upload this device\'s planner instead.');
+      } else {
+        if (clash && !confirm('The cloud has newer changes. Replace them with this device\'s planner? Press Cancel to keep the cloud copy. To load the cloud copy here, sign out, then sign in again.')) { syncNote('Kept the cloud copy.'); return; }
+        const at = await pushCloud();
+        syncNote('Synced ✓ · ' + fmtStamp(at));
+      }
+    } else syncNote('Up to date ✓');
+  } catch (e) { syncNote('Cloud sync: ' + errText(e)); }
+  finally { syncing = false; }
+}
 function schedulePush() {
-  if (!syncCfg.auto || !syncCfg.code || !syncCfg.pass || !syncReady() || noTouch || db.sample || db.template) return;
+  if (!syncCfg.auto || !syncSignedIn() || noTouch || db.sample || db.template) return;
   clearTimeout(syncTimer);
   if (syncing) { syncTimer = setTimeout(schedulePush, 2500); return; }
   syncTimer = setTimeout(async () => {
     if (syncing) { schedulePush(); return; }
     syncing = true;
     try {
-      const at = await pushCloud(syncCfg.code, syncCfg.pass);
+      const at = await pushCloud();
       syncNote('Synced ✓ · ' + fmtStamp(at));
     } catch (e) { syncNote('Sync failed: ' + errText(e)); }
     finally { syncing = false; }
   }, 1800);
 }
-async function autoSyncStart() {
-  if (!syncCfg.auto || !syncCfg.code || !syncCfg.pass || !syncReady() || syncing) return;
-  const code = syncCfg.code, pass = syncCfg.pass, last = syncCfg.last || 0;
+const autoSyncStart = () => { if (syncCfg.auto) syncNow(false); };
+async function accountEnter(create) {
+  const c = accountCreds(); if (!c || syncing) return;
+  const prev = syncCfg;
   syncing = true;
   try {
-    syncNote('Checking the cloud...');
-    const row = await cloudGet(code);
-    if (!row || !row.updated_at) { syncNote('No cloud copy yet.'); syncing = false; schedulePush(); return; }
-    const remote = +row.updated_at;
-    const dirty = !db.sample && !db.template && (db.at || 0) > last;
-    if (remote > last && !dirty) {
-      await pullCloud(code, pass);
-      syncNote('Updated from cloud ✓ · ' + fmtStamp(remote));
-    } else if (dirty) {
-      if (remote > (db.at || 0)) syncNote('The cloud has newer changes. Open Manage → Download from cloud to get them (this replaces this device\'s copy).');
-      else { const at = await pushCloud(code, pass); syncNote('Synced ✓ · ' + fmtStamp(at)); }
-    } else syncNote('Up to date ✓');
-  } catch (e) { syncNote('Cloud sync: ' + errText(e)); }
-  finally { syncing = false; }
+    syncNote(create ? 'Making your account...' : 'Signing in...');
+    const keys = await makeKeys(c.user, c.pass);
+    const r = await acct(create ? '/signup' : '/signin', 'POST', { user: c.user, verifier: keys.verifier });
+    if (!r.ok) throw acctErr(r, false);
+    syncCfg = { user: c.user, token: r.j.token, key: keys.key, verifier: keys.verifier, auto: true, last: 0 };
+    saveCfg();
+    $('#syncpass').value = '';
+    const g = await acctAuthed('GET');
+    if (!g.ok) throw acctErr(g, true);
+    if (g.j.blob) {
+      const real = !db.sample && !db.template && ((db.topics.length + db.dues.length + (db.courses || []).length) > 0);
+      if (real && !confirm('Signing in as ' + c.user + ' replaces the planner on this device with the planner saved in your account. Continue?')) {
+        syncCfg = {}; saveCfg(); syncNote('Sign-in cancelled. Nothing changed.'); return;
+      }
+      await pullCloud();
+      syncCfg.auto = true; saveCfg();
+      syncNote((create ? 'Account made' : 'Signed in') + ' ✓ Planner loaded from your account · ' + fmtStamp(syncCfg.last));
+    } else {
+      if ((db.sample || db.template) && !confirm('This device still shows the sample planner. Upload it as your own planner?')) {
+        syncCfg = {}; saveCfg(); syncNote('Sign-in cancelled. Nothing changed.'); return;
+      }
+      const at = await pushCloud();
+      syncCfg.auto = true; saveCfg();
+      syncNote((create ? 'Account made' : 'Signed in') + ' ✓ Uploaded this device\'s planner · ' + fmtStamp(at));
+    }
+    say('Signed in as ' + c.user + '. Use the same name and password on your other device to get this planner there.');
+  } catch (e) {
+    syncCfg = prev; saveCfg();
+    syncNote((create ? 'Could not make the account: ' : 'Could not sign in: ') + errText(e));
+  } finally { syncing = false; syncUI(); }
 }
-$('#newcode').onclick = () => {
-  $('#synccode').value = newSyncCode();
-  syncNote('New code made. Now type a passphrase you will remember, then press Upload this device.');
-  $('#syncpass').focus();
-};
-$('#syncup').onclick = async () => {
-  const c = syncCreds(); if (!c || syncing) return;
-  if (db.sample || db.template) {
-    if (!confirm('This device still shows the sample planner. Upload it as your own planner? You can edit or clear items on any device later.')) { syncNote('Upload cancelled.'); return; }
-  }
-  syncing = true;
-  try {
-    syncNote('Checking the cloud...');
-    const row = await cloudGet(c.code);
-    const last = syncCfg.code === c.code ? (syncCfg.last || 0) : 0;
-    if (row && +row.updated_at !== last && !confirm('The cloud already has a planner for this code. Replace it with this device\'s planner?')) { syncNote('Upload cancelled.'); return; }
-    syncNote('Locking and uploading...');
-    const now = await pushCloud(c.code, c.pass);
-    syncNote('Uploaded ✓ · ' + fmtStamp(now));
-    say('Uploaded to cloud. On your other device, type the same code and passphrase, then press Download from cloud.');
-  } catch (e) { syncNote('Upload failed: ' + errText(e)); }
-  finally { syncing = false; }
-};
-$('#syncdown').onclick = async () => {
-  const c = syncCreds(); if (!c || syncing) return;
-  const last = syncCfg.code === c.code ? (syncCfg.last || 0) : 0;
-  const dirty = !db.sample && !db.template && (db.topics.length || db.dues.length) && (db.at || 0) > last;
-  if (dirty && !confirm('This replaces the planner on this device with the cloud copy. Continue?')) return;
-  syncing = true;
-  try {
-    syncNote('Checking the cloud...');
-    const at = await pullCloud(c.code, c.pass);
-    syncNote('Downloaded ✓ · ' + fmtStamp(at));
-    say('Planner updated from the cloud.');
-  } catch (e) { syncNote('Download failed: ' + errText(e)); }
-  finally { syncing = false; }
-};
+$('#syncsignin').onclick = () => accountEnter(false);
+$('#syncsignup').onclick = () => accountEnter(true);
+$('#syncnow').onclick = () => syncNow(true);
 $('#syncauto').onchange = () => {
   syncCfg.auto = $('#syncauto').checked; saveCfg();
   syncNote(syncCfg.auto ? 'Auto-sync is on. Changes upload after a short pause, and new devices download on open.' : 'Auto-sync is off.');
-  if (syncCfg.auto) schedulePush();
+  if (syncCfg.auto) syncNow(false);
 };
-$('#syncoff').onclick = () => {
-  if (!confirm('Disconnect cloud sync on this device? Your planner stays here. Your cloud copy stays in the cloud.')) return;
+$('#syncoff').onclick = async () => {
+  if (!confirm('Sign out on this device? Your planner stays here. Your cloud copy stays in your account.')) return;
+  const token = syncCfg.token, name = syncCfg.user;
   syncCfg = {}; saveCfg(); clearTimeout(syncTimer); syncNote(''); syncUI();
+  if (name) $('#syncuser').value = name;
+  if (token) acct('/signout', 'POST', null, token).catch(() => { });
 };
 
 /* ---------------- install / service worker / start ---------------- */

@@ -14,35 +14,26 @@ A fast, zero-friction study planner built by a student, for students. Works on P
 - **Extras:** fill-in-the-blank quiz, insights, catch-up entry, backup file, cloud sync
 - Installable as an app; works offline after the first visit
 
-## Cloud sync (on, works on phone and PC)
-MILO locks your notes in the browser with AES-GCM before upload (key from your passphrase via PBKDF2). The cloud only stores locked text. The sync code is just a row name, not a secret.
+## Cloud sync (account, works on phone and PC)
+Each student makes one account: a name (3–20 letters, numbers or `_`) and a password (8+ characters). They sign in with the same name and password on every device to get the same planner.
 
-The hosted site serves a small sync endpoint (`/api/sync` in `server.js`) that saves the locked text in the site's own database (`SYNC_DB`, a Cloudflare D1 table `milo_sync`). No extra account or keys are needed. The table is created by the worker on first use. Requests from other sites are refused, and the endpoint only accepts small locked blobs (`m1:...`).
+MILO locks the notes in the browser with AES-GCM before upload, using a key made from the password (PBKDF2). A second key made from the same password proves who the student is to the server. The password and the unlock key never leave the device. The cloud stores only the locked text (`m1:...`).
+
+The hosted site serves the sync endpoints (`/api/account*` in `server.js`). It saves the locked text and a hashed password proof in the site's own database (`SYNC_DB`, Cloudflare D1 tables `milo_accounts` and `milo_sessions`). The tables are created by the worker on first use. Requests from other sites are refused. Sessions last 180 days and renew on their own while the device stays signed in.
 
 **How a student turns it on:**
 1. Open **Manage → Cloud sync**.
-2. Press **New code**, type a passphrase you will remember, then press **Upload this device**.
-3. On the other device (phone or PC), open the same site, go to **Manage → Cloud sync**, type the same code and passphrase, press **Download from cloud**, then tick **Auto-sync this device**.
-4. Tick **Auto-sync this device** on the first device too.
+2. Type a name and a password you will remember, then press **Create account**.
+3. On the other device (phone or PC), open the same site, go to **Manage → Cloud sync**, type the same name and password, then press **Sign in**. The planner loads from the account.
+4. **Auto-sync** is on after sign-in. Changes upload after a short pause, and other devices get them on open.
 
 Notes:
-- Tell students to use a passphrase of a few words. A weak passphrase can be guessed by anyone who gets the locked text.
-- If a student forgets the passphrase, nobody can unlock the cloud copy. Tell them to keep a backup file too.
-- Auto-sync uploads changes after a short pause. On open, it downloads when the cloud copy is newer and this device has no unsynced changes. If both changed, it does not overwrite; it asks the student to press **Download from cloud**.
+- Names are not private: anyone can see that a name is taken. The planner itself is locked, and a wrong password cannot open it.
+- Tell students to use a password of a few words. A weak password can be guessed by anyone who gets the locked text.
+- If a student forgets the password, nobody can unlock the cloud copy. Tell them to keep a backup file too.
+- If both devices changed while offline, auto-sync does not overwrite. It asks the student to press **Sync now** to upload this device's planner, or sign out and in again to load the cloud copy.
 - The GitHub Pages copy of MILO has no sync server. Sync works on the hosted site above.
-- To use Supabase instead, fill in `url` and `key` in `sync-config.js` and run the SQL below in the Supabase SQL Editor:
-
-```sql
-create table if not exists public.milo_sync (
-  code text primary key,
-  blob text not null,
-  updated_at bigint not null
-);
-alter table public.milo_sync enable row level security;
-create policy "milo_sync_select" on public.milo_sync for select using (true);
-create policy "milo_sync_insert" on public.milo_sync for insert with check (true);
-create policy "milo_sync_update" on public.milo_sync for update using (true) with check (true);
-```
+- Old code + passphrase copies (`/api/sync`) still exist in the database but the app no longer shows them.
 
 ## Deploying the hosted site
 The site is published with Freebuff Sites. `deploy.json` lists `dist/` as the asset folder and `dist/server.js` as the worker.

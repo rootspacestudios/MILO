@@ -175,8 +175,10 @@ button.tag:hover{filter:brightness(.96)}
 
 /* study log + forms */
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-select,input[type=date],input[type=text],textarea{background:#fff;color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:14px;outline:0;min-width:0}
-select:focus,input[type=date]:focus,input[type=text]:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(15,118,110,.12)}
+select,input[type=date],input[type=text],input[type=password],textarea{background:#fff;color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:14px;outline:0;min-width:0}
+select:focus,input[type=date]:focus,input[type=text]:focus,input[type=password]:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(15,118,110,.12)}
+#syncmsg,#syncwho{margin:0}
+#syncmsg:empty,#syncwho:empty{display:none}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px dashed var(--line);font-size:14px}
 .row:last-child{border-bottom:0}
 .row-main{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;min-width:0}

@@ -138,23 +138,28 @@
       <summary><span>⚙️ Manage</span><span class="sum-hint">Sync, backup, catch-up</span></summary>
       <div class="panel-body">
         <h3>Cloud sync <span class="muted small">optional · locked before upload</span></h3>
-        <p class="muted small">Use one sync code and passphrase on your laptop and phone. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can unlock your cloud copy without your passphrase.</p>
+        <p class="muted small">Make one account with a name and a password. Sign in with the same name and password on your laptop and phone to use the same planner on both. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can open your cloud copy without your password.</p>
         <p class="muted small" id="syncSetup" hidden>Cloud sync is not switched on for this copy of MILO yet. Open the hosted MILO site, or ask the site owner to deploy it with the sync server.</p>
         <div id="syncForm">
-          <div class="bar">
-            <input type="text" id="synccode" placeholder="Sync code (e.g. quiet-otter-4821)" aria-label="Sync code" autocomplete="off" spellcheck="false" style="min-width:190px;flex:1">
-            <button class="btn small" id="newcode" type="button">New code</button>
+          <div id="syncIn">
+            <div class="bar">
+              <input type="text" id="syncuser" placeholder="Name (e.g. aarav_2026)" aria-label="Account name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" style="min-width:170px;flex:1">
+              <input type="password" id="syncpass" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="current-password" style="min-width:170px;flex:1">
+            </div>
+            <div class="bar">
+              <button class="btn primary" id="syncsignin" type="button">Sign in</button>
+              <button class="btn" id="syncsignup" type="button">Create account</button>
+            </div>
           </div>
-          <div class="bar">
-            <input type="password" id="syncpass" placeholder="Passphrase (same on every device)" aria-label="Passphrase" autocomplete="new-password" style="min-width:190px;flex:1">
-            <button class="btn primary" id="syncup" type="button">⬆️ Upload this device</button>
-            <button class="btn" id="syncdown" type="button">⬇️ Download from cloud</button>
+          <div id="syncOn" hidden>
+            <p class="small" id="syncwho"></p>
+            <div class="bar">
+              <label class="chk"><input type="checkbox" id="syncauto"> Auto-sync this device</label>
+              <button class="btn small" id="syncnow" type="button">Sync now</button>
+              <button class="btn small" id="syncoff" type="button">Sign out</button>
+            </div>
           </div>
-          <div class="bar">
-            <label class="chk"><input type="checkbox" id="syncauto"> Auto-sync this device</label>
-            <button class="btn small" id="syncoff" type="button">Disconnect</button>
-            <span id="syncmsg" class="muted small" role="status"></span>
-          </div>
+          <p id="syncmsg" class="muted small" role="status"></p>
         </div>
         <h3>Backup file</h3>
         <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden><button class="btn danger" id="wipe">Erase all</button></div>
