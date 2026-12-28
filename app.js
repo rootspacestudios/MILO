@@ -757,10 +757,18 @@ function errText(e) {
 }
 function syncUI() {
   const setup = $('#syncSetup'), form = $('#syncForm'); if (!setup || !form) return;
-  const ok = syncReady();
+  const ok = syncReady(), on = syncSignedIn();
   setup.hidden = ok; form.hidden = !ok;
+  const av = $('#avatar');
+  if (av) {
+    av.hidden = !on;
+    if (on) {
+      av.textContent = (syncCfg.user || '?').charAt(0).toUpperCase();
+      av.title = 'Signed in as ' + syncCfg.user;
+      av.setAttribute('aria-label', 'Account: signed in as ' + syncCfg.user);
+    }
+  }
   if (!ok) return;
-  const on = syncSignedIn();
   $('#syncIn').hidden = on; $('#syncOn').hidden = !on;
   if (on) {
     $('#syncwho').textContent = 'Signed in as ' + syncCfg.user;
@@ -884,6 +892,12 @@ async function accountEnter(create) {
     syncNote((create ? 'Could not make the account: ' : 'Could not sign in: ') + errText(e));
   } finally { syncing = false; syncUI(); }
 }
+$('#avatar').onclick = () => {
+  const form = $('#syncForm'), d = form && form.closest('details');
+  if (d) d.open = true;
+  const h = form && form.parentElement && form.parentElement.querySelector('h3');
+  if (h) h.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
 $('#syncsignin').onclick = () => accountEnter(false);
 $('#syncsignup').onclick = () => accountEnter(true);
 $('#syncnow').onclick = () => syncNow(true);
