@@ -32,6 +32,7 @@ fixNid();
 function fixNid() {
   db.topics = Array.isArray(db.topics) ? db.topics : [];
   db.dues = Array.isArray(db.dues) ? db.dues : [];
+  db.courses = Array.isArray(db.courses) ? db.courses.filter(s => typeof s === 'string' && s.trim()) : [];
   let n = Math.max(1, +(db.nid || 1));
   for (const t of db.topics) n = Math.max(n, (+t.id || 0) + 1);
   for (const t of db.dues) n = Math.max(n, (+t.id || 0) + 1);
@@ -71,80 +72,6 @@ let weekOff = 0;      // weeks from the current week shown in the to-do strip
 let daySel = null;    // ISO date selected in the strip, or null for "all dues"
 let modalSubj = null; // subject shown in the course sheet
 let undoSnap = null, undoTimer = 0;
-
-/* ---------------- starter templates (1-click load, 1-click clear) ---------------- */
-const TEMPLATES = [
-  { id: 'btech', name: 'B.Tech Sem 1', emoji: '🛠️', build: (T, U) => {
-    T('Mathematics I', 'Limits and continuity', 0);
-    T('Physics', 'Newton\'s laws: pulley problems', 0);
-    T('Computer Science', 'Loops and conditionals in C', 1);
-    T('Basic Electrical', 'Ohm\'s law and resistor networks', 1);
-    T('Communication Skills', 'Group discussion: structure and tips', 2);
-    T('Engineering Graphics', 'Orthographic projection basics', 3);
-    T('Mathematics I', 'Matrices: rank and inverse', 7);
-    T('Computer Science', 'Functions and pointers intro', 14);
-    U('Mathematics I', 'Tutorial sheet 1: limits', 1);
-    U('Physics', 'Lab record: vernier calipers', 2);
-    U('Computer Science', 'Lab 2: loop programs', 3);
-    U('Basic Electrical', 'Quiz: Ohm\'s law and networks', 5, false, '09:00');
-    U('Communication Skills', 'Presentation: my home town', 7);
-    U('Mathematics I', 'Watch: matrices recap', -1, true);
-  } },
-  { id: 'school', name: 'Class 12 Science', emoji: '🎒', build: (T, U) => {
-    T('Physics', 'Current electricity: numericals', 0);
-    T('Chemistry', 'Electrochemistry: galvanic cells', 0);
-    T('Maths', 'Integration by parts', 1);
-    T('Biology', 'Genetics: Mendel\'s laws', 1);
-    T('English', 'Flamingo: prose summary', 3);
-    T('Chemistry', 'Periodic table: trends', 7);
-    U('Physics', 'Practical record: optics', 2);
-    U('Maths', 'Sample paper: calculus section', 4);
-    U('Chemistry', 'Revision: p-block elements', 5);
-    U('Biology', 'Diagram practice: reproduction', 7);
-    U('English', 'Writing skills: formal letter', -1);
-  } },
-  { id: 'bcom', name: 'B.Com / BBA Sem 1', emoji: '📊', build: (T, U) => {
-    T('Accountancy', 'Journal entries and ledgers', 0);
-    T('Business Studies', 'Forms of business organisation', 0);
-    T('Economics', 'Demand and supply basics', 1);
-    T('Maths', 'Permutations and combinations', 2);
-    T('English', 'Business letter writing', 3);
-    T('Accountancy', 'Trial balance and errors', 7);
-    U('Accountancy', 'Practice set: journal entries', 1);
-    U('Economics', 'Quiz: elasticity of demand', 3, false, '10:00');
-    U('Business Studies', 'Project: pick a company', 5);
-    U('Maths', 'Problem set: permutations', 6);
-    U('English', 'Presentation: my career plan', -1);
-  } }
-];
-function buildTemplate(tpl) {
-  const t0 = today();
-  const d = { topics: [], dues: [], nid: 1, template: tpl.id };
-  const T = (s, t, ago) => d.topics.push({ id: d.nid++, s, t, d: addDays(t0, -ago) });
-  const U = (s, t, days, done, tm) => {
-    const o = { id: d.nid++, s, t, d: days == null ? 'TBD' : addDays(t0, days), done: !!done };
-    if (tm) o.tm = tm;
-    d.dues.push(o);
-  };
-  tpl.build(T, U);
-  return d;
-}
-function loadTemplate(id) {
-  const tpl = TEMPLATES.find(t => t.id === id); if (!tpl) return;
-  db = buildTemplate(tpl);
-  fixNid(); weekOff = 0; daySel = null;
-  save(); render();
-  say(tpl.name + ' starter is loaded. Clear it in one click any time.');
-  $('#in').focus();
-}
-function clearStarter() {
-  const snap = JSON.stringify(db);
-  db = { topics: [], dues: [], nid: 1 };
-  weekOff = 0; daySel = null;
-  save(); render();
-  say('Cleared. Your planner is blank. Pick a starter above, or type your first topic.', snap);
-  $('#in').focus();
-}
 
 /* ---------------- date + time parsing (natural language) ---------------- */
 const MO_RE = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
@@ -268,15 +195,23 @@ function readLines(text, forcedSubj) {
 }
 
 /* ---------------- add / parse chat text ---------------- */
+// Use the same spelling as an existing course (case-insensitive), so items join that course.
+function canonSubj(s) {
+  const name = String(s || 'General').trim() || 'General';
+  const k = name.toLowerCase();
+  const all = (db.courses || []).concat(db.topics.map(t => t.s), db.dues.map(x => x.s));
+  const hit = all.find(x => String(x).toLowerCase() === k);
+  return hit || name;
+}
 function addTopic(subj, topic, date) {
-  subj = (subj || 'General').trim(); topic = (topic || '').trim(); date = date || today();
+  subj = canonSubj(subj); topic = (topic || '').trim(); date = date || today();
   if (!topic || db.topics.some(t => t.s.toLowerCase() == subj.toLowerCase() && t.t.toLowerCase() == topic.toLowerCase() && t.d == date)) return false;
   if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
   db.topics.push({ id: db.nid++, s: subj, t: topic, d: date });
   return true;
 }
 function addDue(subj, task, date, tm) {
-  subj = (subj || 'General').trim(); task = (task || '').trim(); date = date || 'TBD';
+  subj = canonSubj(subj); task = (task || '').trim(); date = date || 'TBD';
   if (!task || db.dues.some(x => x.s.toLowerCase() == subj.toLowerCase() && x.t.toLowerCase() == task.toLowerCase() && x.d == date && !x.done)) return false;
   if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
   const o = { id: db.nid++, s: subj, t: task, d: date, done: false };
@@ -345,7 +280,8 @@ function streak() {
 }
 function subjectsList() {
   const map = new Map();
-  const get = s => { if (!map.has(s)) map.set(s, { s, topics: 0, dues: 0 }); return map.get(s); };
+  const get = s => { s = String(s || '').trim(); if (!map.has(s)) map.set(s, { s, topics: 0, dues: 0 }); return map.get(s); };
+  for (const s of (db.courses || [])) if (String(s || '').trim()) get(s);
   for (const t of db.topics) get(t.s).topics++;
   for (const x of db.dues) { const c = get(x.s); if (!x.done) c.dues++; }
   return [...map.values()].sort((a, b) => a.s.localeCompare(b.s));
@@ -385,31 +321,6 @@ function previewQuick() {
   const tail = p.isDue ? (p.date ? fmtD(p.date) + (p.tm ? ' ' + p.tm : '') : 'no date yet') : 'today';
   const more = items.length > 1 ? ' · +' + (items.length - 1) + ' more line' + (items.length > 2 ? 's' : '') : '';
   el.innerHTML = `MILO reads: <b>${esc(what)}</b> · <b>${esc(p.subj)}</b> · ${esc(tail)}${more}`;
-}
-
-/* ---------------- render: starter card ---------------- */
-function renderStart() {
-  const box = $('#start'); if (!box) return;
-  const empty = !db.topics.length && !db.dues.length;
-  const starter = db.sample || db.template;
-  box.hidden = !(empty || starter);
-  if (box.hidden) return;
-  const tpl = TEMPLATES.find(t => t.id === db.template);
-  $('#startTitle').textContent = empty ? 'Pick a starter planner'
-    : db.sample ? 'Sample planner is loaded'
-      : (tpl ? tpl.name + ' starter is loaded' : 'Starter is loaded');
-  $('#startLede').textContent = empty
-    ? 'One click loads real courses, topics and to-dos for your course. Not your course? Type your own in the bar above.'
-    : 'Look around, add your own items, or clear it in one click. Undo is shown after you clear.';
-  $('#clearStarter').hidden = empty;
-  $('#tpls').innerHTML = TEMPLATES.map(t => {
-    const d = buildTemplate(t);
-    const subs = new Set(d.topics.map(x => x.s).concat(d.dues.map(x => x.s)));
-    const on = db.template === t.id ? ' on' : '';
-    return `<button class="tpl${on}" type="button" data-a="tpl" data-id="${t.id}">
-      <span class="tpl-e" aria-hidden="true">${t.emoji}</span>
-      <span><b>${esc(t.name)}</b><small>${subs.size} courses · ${d.topics.length + d.dues.length} items</small></span></button>`;
-  }).join('');
 }
 
 /* ---------------- render: today ---------------- */
@@ -454,7 +365,7 @@ function renderCourses() {
   const subs = subjectsList();
   $('#courseCount').textContent = subs.length ? subs.length + (subs.length === 1 ? ' course' : ' courses') : '';
   if (!subs.length) {
-    $('#courses').innerHTML = '<div class="empty" style="grid-column:1/-1">No courses yet. Pick a starter above in one click, or type <b>Maths: eigenvalues intro</b> in the quick-add bar.</div>';
+    $('#courses').innerHTML = '<div class="empty" style="grid-column:1/-1">No courses yet. Press <b>＋</b> above to add a course, or type <b>Maths: eigenvalues intro</b> in the quick-add bar.</div>';
     return;
   }
   $('#courses').innerHTML = subs.map(c => {
@@ -552,7 +463,7 @@ function renderStats() {
 }
 
 function render() {
-  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats(); renderStart(); previewQuick();
+  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats(); previewQuick();
 }
 
 /* ---------------- course sheet (modal) ---------------- */
@@ -572,7 +483,6 @@ function renderCourse() {
   const subj = modalSubj; if (!subj) return;
   const topics = db.topics.filter(t => t.s === subj).sort((a, b) => b.d.localeCompare(a.d) || b.id - a.id);
   const dues = db.dues.filter(x => x.s === subj).sort((a, b) => Number(a.done) - Number(b.done) || byDue(a, b));
-  if (!topics.length && !dues.length) { closeCourse(); return; }
   const pend = dues.filter(x => !x.done).length;
   const dueHTML = dues.length
     ? dues.map(x => {
@@ -593,6 +503,7 @@ function renderCourse() {
     <div class="sheet-head">
       <h2 class="serif">${esc(subj)}</h2>
       <div class="c-tags"><span class="tag teal">${topics.length} topic${topics.length === 1 ? '' : 's'}</span><span class="tag">${pend} pending</span></div>
+      <div class="sheet-tools"><button class="btn small danger" type="button" data-a="delcourse" data-sub="${esc(subj)}">Remove course</button></div>
     </div>
     <div class="sheet-body">
       <form class="cadd" id="caddform">
@@ -627,6 +538,23 @@ document.addEventListener('submit', e => {
     const cm = $('#cmsg'); if (cm) cm.textContent = msg;
     const ci = $('#cadd'); if (ci) { ci.value = ''; ci.focus(); }
   }
+  else if (e.target.id === 'addcourseform') {
+    e.preventDefault();
+    const inp = $('#addcourse'), msg = $('#cdmsg');
+    const name = inp.value.trim().replace(/\s+/g, ' ');
+    if (!name) { inp.focus(); return; }
+    const dup = subjectsList().find(c => c.s.toLowerCase() === name.toLowerCase());
+    if (dup) { msg.textContent = 'Course "' + dup.s + '" already exists.'; inp.select(); return; }
+    const snap = JSON.stringify(db);
+    if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
+    if (!Array.isArray(db.courses)) db.courses = [];
+    db.courses.push(name);
+    save(); render();
+    msg.textContent = '';
+    $('#addcourseform').hidden = true;
+    $('#addCourse').setAttribute('aria-expanded', 'false');
+    say('Course "' + name + '" added. Open it to add topics and to-dos.', snap);
+  }
 });
 
 document.addEventListener('click', e => {
@@ -647,8 +575,15 @@ document.addEventListener('click', e => {
   else if (a === 'wprev') { weekOff--; daySel = null; renderTodos(); return; }
   else if (a === 'wnext') { weekOff++; daySel = null; renderTodos(); return; }
   else if (a === 'wtoday') { weekOff = 0; daySel = null; renderTodos(); return; }
-  else if (a === 'tpl') { loadTemplate(b.dataset.id); return; }
-  else if (a === 'clearstarter') { clearStarter(); return; }
+  else if (a === 'delcourse') {
+    const subj = b.dataset.sub || modalSubj;
+    const nt = db.topics.filter(t => t.s === subj).length, nd = db.dues.filter(x => x.s === subj).length;
+    if (nt + nd && !confirm('Remove ' + subj + ' and its ' + (nt + nd) + ' item' + (nt + nd === 1 ? '' : 's') + '?')) return;
+    db.courses = (db.courses || []).filter(s => s !== subj);
+    db.topics = db.topics.filter(t => t.s !== subj);
+    db.dues = db.dues.filter(x => x.s !== subj);
+    closeCourse(); save(); render(); return;
+  }
   else if (a === 'undo') { undoLast(); return; }
   else return;
   save(); render();
@@ -663,6 +598,19 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); $('#in').focus(); $('#quick').scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 });
+$('#addCourse').onclick = () => {
+  const f = $('#addcourseform'), btn = $('#addCourse');
+  f.hidden = !f.hidden;
+  btn.setAttribute('aria-expanded', String(!f.hidden));
+  $('#cdmsg').textContent = '';
+  if (!f.hidden) { $('#addcourse').value = ''; $('#addcourse').focus(); }
+};
+$('#addcourseCancel').onclick = () => {
+  $('#addcourseform').hidden = true;
+  $('#addCourse').setAttribute('aria-expanded', 'false');
+  $('#cdmsg').textContent = '';
+  $('#addCourse').focus();
+};
 $('#in').addEventListener('input', previewQuick);
 $('#fab').onclick = () => { $('#quick').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('#in').focus({ preventScroll: true }); };
 ['view', 'sf', 'd1', 'd2'].forEach(id => $('#' + id).addEventListener('change', renderSlate));
@@ -718,7 +666,7 @@ $('#fi').onchange = async e => {
 };
 $('#wipe').onclick = () => {
   if (confirm('Erase all topics and dues on this device?')) {
-    db = { topics: [], dues: [], nid: 1 };
+    db = { topics: [], dues: [], courses: [], nid: 1 };
     weekOff = 0; daySel = null;
     save(); render(); say('All data erased.');
   }
@@ -822,7 +770,7 @@ async function pushCloud(code, pass) {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
   noTouch = false;
   render();
-  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, nid: db.nid } }, code, pass);
+  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, courses: db.courses || [], nid: db.nid } }, code, pass);
   await cloudPut(code, blob, now);
   Object.assign(syncCfg, { code, pass, last: now }); saveCfg();
   return now;
@@ -834,7 +782,7 @@ async function pullCloud(code, pass) {
   const d = payload && payload.data;
   if (!d || !Array.isArray(d.topics) || !Array.isArray(d.dues)) throw new Error('bad format');
   noTouch = true;
-  db = { topics: d.topics, dues: d.dues, nid: 1, at: +row.updated_at || Date.now() };
+  db = { topics: d.topics, dues: d.dues, courses: Array.isArray(d.courses) ? d.courses : [], nid: 1, at: +row.updated_at || Date.now() };
   fixNid();
   save(); noTouch = false;
   Object.assign(syncCfg, { code, pass, last: +row.updated_at || Date.now() }); saveCfg();
@@ -884,7 +832,7 @@ $('#newcode').onclick = () => {
 $('#syncup').onclick = async () => {
   const c = syncCreds(); if (!c || syncing) return;
   if (db.sample || db.template) {
-    if (!confirm('This device still shows a starter planner. Upload it as your own planner? You can edit or clear items on any device later.')) { syncNote('Upload cancelled.'); return; }
+    if (!confirm('This device still shows the sample planner. Upload it as your own planner? You can edit or clear items on any device later.')) { syncNote('Upload cancelled.'); return; }
   }
   syncing = true;
   try {

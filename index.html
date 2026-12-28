@@ -48,18 +48,6 @@
     <div id="reply" class="reply" hidden role="status"></div>
   </section>
 
-  <section class="card start" id="start" hidden aria-label="Starter templates">
-    <div class="start-head">
-      <div>
-        <div class="kicker">Start in one click</div>
-        <h2 class="serif" id="startTitle">Pick a starter planner</h2>
-      </div>
-      <button class="btn small danger" id="clearStarter" type="button" data-a="clearstarter" hidden>Clear in one click</button>
-    </div>
-    <p class="muted small" id="startLede"></p>
-    <div class="tpls" id="tpls"></div>
-  </section>
-
   <div class="dash">
     <div class="left">
       <aside class="tcard" aria-label="Today">
@@ -85,7 +73,19 @@
 
     <div class="right">
       <section class="card" aria-labelledby="h-courses">
-        <div class="sec-head"><h2 class="serif" id="h-courses">Courses</h2><span class="muted small" id="courseCount"></span></div>
+        <div class="sec-head">
+          <h2 class="serif" id="h-courses">Courses</h2>
+          <div class="sec-tools">
+            <span class="muted small" id="courseCount"></span>
+            <button class="btn icon add-course" id="addCourse" type="button" aria-label="Add a course" title="Add a course" aria-expanded="false" aria-controls="addcourseform">＋</button>
+          </div>
+        </div>
+        <form class="addcourse" id="addcourseform" hidden>
+          <input id="addcourse" type="text" maxlength="60" autocomplete="off" placeholder="Course name, e.g. Maths" aria-label="Course name">
+          <button class="btn primary" type="submit">Add</button>
+          <button class="btn" id="addcourseCancel" type="button">Cancel</button>
+        </form>
+        <div id="cdmsg" class="cmsg" role="status"></div>
         <div class="courses" id="courses"></div>
       </section>
 

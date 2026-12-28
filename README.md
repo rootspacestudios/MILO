@@ -6,9 +6,8 @@ A fast, zero-friction study planner built by a student, for students. Works on P
 
 ## What it does
 - **3-second capture:** type `Maths: eigenvalues intro` to log a topic, or `physics lab report due friday 9am` to add a due. You do not need to write the subject in front — MILO reads the subject, date, time and "due" words from your text, shows a live preview of what it understood, and lets you Undo.
-- **Starter templates:** B.Tech Sem 1, Class 12 Science, B.Com / BBA Sem 1. Load one in a click, clear it in a click (with Undo).
 - **Today card:** day streak, today's counts and spaced revision reminders (1, 3, 7, 14, 30 days)
-- **Courses:** subject cards; tap one to open its to-dos and logged topics
+- **Courses:** press **＋** to add a course by name, then tap a card to open its to-dos and logged topics (or remove the course from inside it)
 - **To-do's:** week strip, times, overdue warnings, done list
 - **Upcoming dues** sticky note
 - **Study log:** filter topics by day, week, custom range or subject
