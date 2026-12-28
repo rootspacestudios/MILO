@@ -33,14 +33,13 @@ Notes:
 - If a student forgets the password, nobody can unlock the cloud copy. Tell them to keep a backup file too.
 - If both devices changed while offline, auto-sync does not overwrite. It asks the student to press **Sync now** to upload this device's planner, or sign out and in again to load the cloud copy.
 - The GitHub Pages copy of MILO has no sync server. Sync works on the hosted site above.
-- Old code + passphrase copies (`/api/sync`) still exist in the database but the app no longer shows them.
 
 ## Deploying the hosted site
 The site is published with Freebuff Sites. `deploy.json` lists `dist/` as the asset folder and `dist/server.js` as the worker.
 After you edit app files, refresh the copy and deploy preview, then production:
 
 ```sh
-mkdir -p dist && cp -r index.html app.js styles.css sync-config.js sw.js manifest.webmanifest README.md assets *.png server.js dist/
+mkdir -p dist && cp -r index.html app.js styles.css sw.js manifest.webmanifest README.md assets *.png server.js dist/
 ```
 
 Site id, preview and production URLs are in `site.json`.

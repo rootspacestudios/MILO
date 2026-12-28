@@ -209,14 +209,14 @@ function canonSubj(s) {
 function addTopic(subj, topic, date) {
   subj = canonSubj(subj); topic = (topic || '').trim(); date = date || today();
   if (!topic || db.topics.some(t => t.s.toLowerCase() == subj.toLowerCase() && t.t.toLowerCase() == topic.toLowerCase() && t.d == date)) return false;
-  if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
+  if (!db.topics.length && !db.dues.length) delete db.sample;
   db.topics.push({ id: db.nid++, s: subj, t: topic, d: date });
   return true;
 }
 function addDue(subj, task, date, tm) {
   subj = canonSubj(subj); task = (task || '').trim(); date = date || 'TBD';
   if (!task || db.dues.some(x => x.s.toLowerCase() == subj.toLowerCase() && x.t.toLowerCase() == task.toLowerCase() && x.d == date && !x.done)) return false;
-  if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
+  if (!db.topics.length && !db.dues.length) delete db.sample;
   const o = { id: db.nid++, s: subj, t: task, d: date, done: false };
   if (tm) o.tm = tm;
   db.dues.push(o);
@@ -549,7 +549,7 @@ document.addEventListener('submit', e => {
     const dup = subjectsList().find(c => c.s.toLowerCase() === name.toLowerCase());
     if (dup) { msg.textContent = 'Course "' + dup.s + '" already exists.'; inp.select(); return; }
     const snap = JSON.stringify(db);
-    if (!db.topics.length && !db.dues.length) { delete db.sample; delete db.template; }
+    if (!db.topics.length && !db.dues.length) delete db.sample;
     if (!Array.isArray(db.courses)) db.courses = [];
     db.courses.push(name);
     save(); render();
@@ -661,7 +661,7 @@ $('#fi').onchange = async e => {
     const j = JSON.parse(await e.target.files[0].text());
     if (!Array.isArray(j.topics) || !Array.isArray(j.dues)) throw 0;
     db = j;
-    delete db.sample; delete db.template;
+    delete db.sample;
     fixNid();
     save(); render(); say('Backup restored.');
   } catch (x) { say('That file is not a MILO backup.'); }
@@ -676,8 +676,7 @@ $('#wipe').onclick = () => {
 };
 
 /* ---------------- cloud sync: account (name + password) + locked blob in the site store + AES-GCM lock (password never leaves this device) ---------------- */
-const syncReady = () => !(window.MILO_SYNC && (window.MILO_SYNC.url || window.MILO_SYNC.key));
-const syncSignedIn = () => !!(syncReady() && syncCfg.user && syncCfg.token && syncCfg.key);
+const syncSignedIn = () => !!(syncCfg.user && syncCfg.token && syncCfg.key);
 const saveCfg = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); } catch (e) { } };
 function syncNote(t) { const el = $('#syncmsg'); if (el) el.textContent = t; }
 function b64u(bytes) { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -756,9 +755,9 @@ function errText(e) {
   return m.slice(0, 120);
 }
 function syncUI() {
-  const setup = $('#syncSetup'), form = $('#syncForm'); if (!setup || !form) return;
-  const ok = syncReady(), on = syncSignedIn();
-  setup.hidden = ok; form.hidden = !ok;
+  const setup = $('#syncSetup'), form = $('#syncForm'); if (!form) return;
+  const on = syncSignedIn();
+  if (setup) setup.hidden = true;
   const av = $('#avatar');
   if (av) {
     av.hidden = !on;
@@ -768,7 +767,6 @@ function syncUI() {
       av.setAttribute('aria-label', 'Account: signed in as ' + syncCfg.user);
     }
   }
-  if (!ok) return;
   $('#syncIn').hidden = on; $('#syncOn').hidden = !on;
   if (on) {
     $('#syncwho').textContent = 'Signed in as ' + syncCfg.user;
@@ -787,7 +785,7 @@ function accountCreds() {
 }
 async function pushCloud() {
   const now = Date.now();
-  delete db.sample; delete db.template;
+  delete db.sample;
   noTouch = true; db.at = now;
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
   noTouch = false;
@@ -824,7 +822,7 @@ async function syncNow(manual) {
     const r = await acctAuthed('GET');
     if (!r.ok) throw acctErr(r, true);
     const remote = +r.j.updated_at || 0, has = !!r.j.blob;
-    const dirty = !db.sample && !db.template && (db.at || 0) > last;
+    const dirty = !db.sample && (db.at || 0) > last;
     if (has && remote > last && !dirty) {
       await pullCloud();
       syncNote('Updated from cloud ✓ · ' + fmtStamp(remote));
@@ -842,7 +840,7 @@ async function syncNow(manual) {
   finally { syncing = false; }
 }
 function schedulePush() {
-  if (!syncCfg.auto || !syncSignedIn() || noTouch || db.sample || db.template) return;
+  if (!syncCfg.auto || !syncSignedIn() || noTouch || db.sample) return;
   clearTimeout(syncTimer);
   if (syncing) { syncTimer = setTimeout(schedulePush, 2500); return; }
   syncTimer = setTimeout(async () => {
@@ -871,7 +869,7 @@ async function accountEnter(create) {
     const g = await acctAuthed('GET');
     if (!g.ok) throw acctErr(g, true);
     if (g.j.blob) {
-      const real = !db.sample && !db.template && ((db.topics.length + db.dues.length + (db.courses || []).length) > 0);
+      const real = !db.sample && ((db.topics.length + db.dues.length + (db.courses || []).length) > 0);
       if (real && !confirm('Signing in as ' + c.user + ' replaces the planner on this device with the planner saved in your account. Continue?')) {
         syncCfg = {}; saveCfg(); syncNote('Sign-in cancelled. Nothing changed.'); return;
       }
@@ -879,7 +877,7 @@ async function accountEnter(create) {
       syncCfg.auto = true; saveCfg();
       syncNote((create ? 'Account made' : 'Signed in') + ' ✓ Planner loaded from your account · ' + fmtStamp(syncCfg.last));
     } else {
-      if ((db.sample || db.template) && !confirm('This device still shows the sample planner. Upload it as your own planner?')) {
+      if (db.sample && !confirm('This device still shows the sample planner. Upload it as your own planner?')) {
         syncCfg = {}; saveCfg(); syncNote('Sign-in cancelled. Nothing changed.'); return;
       }
       const at = await pushCloud();
