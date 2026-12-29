@@ -2,7 +2,8 @@
 
 A fast, zero-friction study planner built by a student, for students. Works on PC and mobile.
 
-**Live app:** https://milo-study-planner-xc1gp6.freebuff.site/
+**Live app:** https://milo-study-planner-xc1gp6.freebuff.site/  
+**Documentation:** [Full guide](docs/MILO-Documentation.md) · [PDF copy](docs/MILO-Documentation.pdf)
 
 ## What it does
 - **3-second capture:** type `Maths: eigenvalues intro` to log a topic, or `physics lab report due friday 9am` to add a due. You do not need to write the subject in front — MILO reads the subject, date, time and "due" words from your text, shows a live preview of what it understood, and lets you Undo.
@@ -19,7 +20,7 @@ Each student makes one account: a name (3–20 letters, numbers or `_`) and a pa
 
 MILO locks the notes in the browser with AES-GCM before upload, using a key made from the password (PBKDF2). A second key made from the same password proves who the student is to the server. The password and the unlock key never leave the device. The cloud stores only the locked text (`m1:...`).
 
-The hosted site serves the sync endpoints (`/api/account*` in `server.js`). It saves the locked text and a hashed password proof in the site's own database (`SYNC_DB`, Cloudflare D1 tables `milo_accounts` and `milo_sessions`). The tables are created by the worker on first use. Requests from other sites are refused. Sessions last 180 days and renew on their own while the device stays signed in.
+The hosted site serves the sync endpoints (`/api/account*` in `server.js`). It saves the locked text and a hashed password proof in the site's own database (`SYNC_DB`, Cloudflare D1 tables `milo_accounts` and `milo_sessions`). The tables are created by the worker on first use. Requests from other sites are refused. Sessions last 180 days. When a session ends, the app signs in again on its own with the saved password proof on that device.
 
 **How a student turns it on:**
 1. Open **Manage → Cloud sync**.
@@ -39,7 +40,7 @@ The site is published with Freebuff Sites. `deploy.json` lists `dist/` as the as
 After you edit app files, refresh the copy and deploy preview, then production:
 
 ```sh
-mkdir -p dist && cp -r index.html app.js styles.css sw.js manifest.webmanifest README.md assets *.png server.js dist/
+rm -rf dist && mkdir -p dist && cp -r index.html app.js styles.css sw.js manifest.webmanifest README.md docs assets *.png server.js dist/
 ```
 
 Site id, preview and production URLs are in `site.json`.
