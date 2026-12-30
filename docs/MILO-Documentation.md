@@ -1,6 +1,6 @@
 # MILO Study Planner — Documentation
 
-**Version:** 28 December 2026 · based on commit `b85f97d`  
+**Version:** 30 December 2026  
 **Live app:** <https://milo-study-planner-xc1gp6.freebuff.site/>  
 **Built by:** RootSpace Studio
 
@@ -29,7 +29,7 @@ The PDF copy of this document is at [`docs/MILO-Documentation.pdf`](MILO-Documen
 10. Study log
 11. Quiz
 12. Insights
-13. Manage: backup, catch-up and erase
+13. Tools: sync, backup, recently deleted and erase
 14. Avatar and signed-in state
 15. Cloud sync — student guide
 16. Data and privacy
@@ -98,11 +98,11 @@ After your first visit, MILO can open without an internet connection. The app fi
 When you open MILO for the first time, it loads a sample planner. The sample has a few topics and to-dos for subjects such as Maths, Physics, English and Computer Science. Use it to try the buttons.
 
 - The sample planner is not saved to any account.
-- **Manage → Erase all** clears the sample planner and starts with a clean planner.
+- **Tools → Erase all** clears the sample planner and starts with a clean planner.
 - Your edits are saved in this browser straight away. You do not need a Save button.
 - Data belongs to one browser on one device. A different browser, a different device or a private window starts with its own planner. Use cloud sync or a backup file to move data.
 
-> **Tip:** Press **Manage → Download backup** before you erase data or change devices.
+> **Tip:** Press **Tools → Backup** and then **Download backup** before you erase data or change devices.
 
 ## 4. Screen tour
 
@@ -111,7 +111,7 @@ The page is one long dashboard. From top to bottom:
 | Area | What it is for |
 | --- | --- |
 | Top bar | The MILO logo, the account avatar when you are signed in, and the **Install app** button. |
-| Quick add | The text bar for topics and to-dos. It also shows a live preview and the last reply with an Undo link. |
+| Quick add | The text bar for topics and to-dos. It also shows a live preview and the last reply with an Undo link. Type `Module > Topic` to put a topic in a module. |
 | Today card | Greeting, date, day streak, today's counts and **Revise today**. |
 | Upcoming dues | A sticky note with the next few open to-dos. |
 | Courses | Your course cards. Press **＋** to add a course. Press a card to open it. |
@@ -119,12 +119,12 @@ The page is one long dashboard. From top to bottom:
 | Study log | Your logged topics, with period and subject filters. |
 | Quiz | Fill-in-the-blank questions made from your topic notes. |
 | Insights | Six summary numbers about your study. |
-| Manage | Cloud sync, backup file, add a missed topic, and Erase all. |
+| Tools | A card for each tool: **Quiz**, **Insights**, **Cloud sync**, **Backup**, **Recently deleted**, **Add a missed topic** and **Erase all**. Press a card to open it. |
 | Footer | A short note about data, backup and install. |
 
 On a narrow screen, the page becomes one column. A round teal **＋** button sits at the bottom right. It scrolls up to Quick add and puts the cursor in the text bar. This round button is hidden on wide screens.
 
-The **Quiz**, **Insights** and **Manage** panels are closed at first. Press a panel title to open or close it.
+All **Tools** cards are closed at first. Press a card to open it. An open card takes the full width of the grid. Press the card again to close it.
 
 ## 5. Quick add — 3-second capture
 
@@ -142,6 +142,7 @@ Examples:
 | You type | MILO reads it as |
 | --- | --- |
 | `Maths: eigenvalues intro` | A **topic** for Maths, today. The saved topic text is `eigenvalues intro`. |
+| `Maths: Algebra > eigenvalues intro` | A **topic** for Maths in the **Algebra** module, today. The saved topic text is `eigenvalues intro`. |
 | `physics lab report due friday 9am` | A **to-do** for Physics, next Friday at 09:00. The saved text is the whole line. |
 | `mitosis quiz monday 10am` | A **to-do** for Biology, Monday at 10:00. |
 | `history essay due in 5 days` | A **to-do** for History, 5 days from today, with no time. |
@@ -168,7 +169,19 @@ MILO tries these steps in order:
 
 If you add a course called `Maths`, a line like `maths: integration` joins that same course, even if you typed `maths` or `MATHS`. Subject names are matched without regard to case.
 
-### 5.3 Dates MILO understands
+### 5.3 Modules in topics
+
+A module is an optional group inside a course. For example, the course `Maths` can have a module `Algebra` with topics under it.
+
+- **In Quick add:** write the module in front of the topic, with `>` between them. For example: `Maths: Algebra > eigenvalues intro`. The subject is `Maths`, the module is `Algebra`, and the saved topic text is `eigenvalues intro`. The preview under the bar shows `MILO reads: Topic · Maths · Algebra · today`.
+- **In a course:** the **Add** box has a **Module** field next to the text box. It is optional. You can also type `Algebra > eigenvalues intro` in the text box.
+- **In Tools → Add a missed topic:** type the module in the **Module** field. It is optional.
+- A to-do never has a module. A line with a due word or a future date is a to-do, so MILO does not read a module from it.
+- If you do not write a module, the topic has no module. MILO does not guess one.
+- The module is only a label on the topic. You make a module by typing its name. There is no separate module list.
+- MILO groups topics by the exact module text. `Algebra` and `algebra` make two groups.
+
+### 5.4 Dates MILO understands
 
 Dates are read without regard to case. Commas are ignored.
 
@@ -180,14 +193,14 @@ Dates are read without regard to case. Commas are ignored.
 - `12/01` or `12/01/2027` (month/day/year, with an optional year)
 - `2027-01-12` (year-month-day)
 
-### 5.4 Times MILO understands
+### 5.5 Times MILO understands
 
 - `9am`, `9:30pm`, `12am`, `12pm`
 - `at 14:00`, `@ 9`, `at 21:30`
 
 MILO saves times in 24-hour form, such as `09:00` or `21:30`. A time is shown on to-dos only when the to-do has a date.
 
-### 5.5 Several lines at once
+### 5.6 Several lines at once
 
 You can paste or type more than one line.
 
@@ -196,7 +209,7 @@ You can paste or type more than one line.
 - A leading bullet such as `-`, `*` or `•` is removed from the saved text.
 - The preview under the bar shows only the first line, plus the count of extra lines.
 
-### 5.6 Duplicates and Undo
+### 5.7 Duplicates and Undo
 
 MILO skips a duplicate instead of adding it twice.
 
@@ -246,12 +259,13 @@ Press a course card. A sheet opens with:
 - The course name and its counts: topics and pending to-dos.
 - **Remove course**.
 - An **Add** box for this course. Type a topic or a due in the same way as Quick add. MILO reads dates, times and due words in the same way. The subject is always this course, even if you do not type it. If you type this course name and a colon in front, MILO removes that prefix from the saved text.
+- A **Module** field next to the Add text box. It is optional. Type a module name to put the new topic in that module. You can also type `Module > Topic` in the text box. A to-do never gets a module. See section 5.3.
 - A **To-dos** list. Press the square to mark a to-do done or not done. Press 🗑️ to delete it.
-- A **Topics logged** list. Press 🗑️ to delete a topic.
+- A **Topics logged** list, grouped by module. Topics without a module come first. Then each module shows its name, its topic count and its topics. Press 🗑️ to delete a topic.
 
 Close the sheet with **✕**, by pressing the dark area outside it, or by pressing `Esc`.
 
-**Remove course** deletes the course and all of its topics and to-dos, including completed to-dos. If the course has any items, MILO asks you to confirm first. This action cannot be undone.
+**Remove course** deletes the course and all of its topics and to-dos, including completed to-dos. If the course has any items, MILO asks you to confirm first. The removed items go to the **Recently deleted** card in **Tools**, so you can restore them for 30 days. See section 13.4.
 
 ## 8. To-do's
 
@@ -301,13 +315,13 @@ The Study log lists your logged topics. Use it to look back at what you studied.
    - **Custom range**: pick a From date and a To date. If From is later than To, MILO swaps them.
 2. Choose a subject. **All subjects** shows every subject. The list is sorted by date, newest first.
 3. Read the count next to the heading.
-4. Each row shows the subject tag, the topic text, the date and a 🗑️ delete button. Press the subject tag to open that course.
+4. Each row shows the subject tag, the module tag when the topic has a module, the topic text, the date and a 🗑️ delete button. Press the subject tag to open that course.
 
-To log a topic for an earlier date, use **Manage → Add a missed topic**. The Study log itself does not have an add button.
+To log a topic for an earlier date, use **Tools → Add a missed topic**. The Study log itself does not have an add button.
 
 ## 11. Quiz
 
-Open **🧪 Quiz** to make a quiz from your own topic notes.
+Open **Tools → Quiz** to make a quiz from your own topic notes.
 
 1. Press **Make fill-in-the-blank quiz**.
 2. MILO picks up to 5 random topics. A topic can be used if it has at least 3 words and at least one word with 6 or more letters.
@@ -319,7 +333,7 @@ The score, such as `Quiz score: 3/5`, appears in the reply line under the Quick 
 
 ## 12. Insights
 
-Open **📊 Insights** to see six numbers:
+Open **Tools → Insights** to see six numbers:
 
 | Number | Meaning |
 | --- | --- |
@@ -330,13 +344,25 @@ Open **📊 Insights** to see six numbers:
 | Topics this week | Topics with a date in this Monday-to-Sunday week. |
 | Day streak | The same streak as the Today card. |
 
-## 13. Manage: backup, catch-up and erase
+## 13. Tools: sync, backup, recently deleted and erase
 
-Open **⚙️ Manage** to find Cloud sync, backup tools, catch-up entry and the erase button.
+The **Tools** section at the bottom of the page has one clean card for each tool. From left to right and top to bottom:
+
+| Card | What it holds |
+| --- | --- |
+| **🧪 Quiz** | The fill-in-the-blank quiz. See section 11. |
+| **📊 Insights** | The six study numbers. See section 12. |
+| **☁️ Cloud sync** | Account sign in, Create account, Auto-sync, Sync now and Sign out. See section 15. |
+| **💾 Backup** | Download backup and Restore backup. Sections 13.1 and 13.2. |
+| **🗑️ Recently deleted** | Deleted topics, to-dos and courses that you can restore. The card shows a count tag when the list is not empty. Section 13.4. |
+| **➕ Add a missed topic** | The catch-up form. Section 13.3. |
+| **🧹 Erase all** | The erase button and its warning. Section 13.5. |
+
+The cards sit in two columns on a wide screen and in one column on a phone. Press a card to open it. The open card spans the full width. Press it again to close it.
 
 ### 13.1 Download backup
 
-Press **⬇️ Download backup**. The browser downloads a file named `milo_backup_YYYY-MM-DD.json`. The file holds your topics, to-dos and courses.
+Press **⬇️ Download backup**. The browser downloads a file named `milo_backup_YYYY-MM-DD.json`. The file holds your topics, to-dos, courses and Recently deleted list.
 
 - The backup file is plain JSON. It is not locked or encrypted. Keep it in a safe place.
 - It does not hold your password, account name or sync session.
@@ -356,14 +382,27 @@ Use this form to log a topic for an earlier day.
 
 - **Date:** today at first. Pick another date if you need to.
 - **Subject:** the course to file the topic under. If you leave it empty, MILO uses `General`.
+- **Module:** an optional group name for the topic. If you leave it empty, the topic has no module.
 - **Topic:** the text of the topic. A topic is required.
 - Press **Save**. A duplicate topic for the same subject and date is not saved again.
 
 This form adds a **topic**, not a to-do. For a missed to-do, use Quick add with a due word and the date you want.
 
-### 13.4 Erase all
+### 13.4 Recently deleted
 
-Press **Erase all** to clear the planner on this device. MILO asks you to confirm first. Erase all removes all topics, to-dos and courses. It cannot be undone unless you have a backup.
+When you delete a topic, a to-do or a course, MILO moves it to the **Recently deleted** card in **Tools**. It does not erase it at once.
+
+- MILO keeps up to 30 deleted items for 30 days. Older items are removed on the next page load.
+- A deleted course is one entry. It keeps the course name, its topics and its to-dos. **Restore** brings all of them back.
+- Each row shows the type, the subject and text, the module or date, and the delete time.
+- Press **↩ Restore** to bring the item back. A restored item gets a new id and keeps its original date and fields.
+- Press **Empty list** to remove all deleted items for good. MILO asks you to confirm first.
+- **Erase all** also empties Recently deleted.
+- A backup file and cloud sync include the Recently deleted list.
+
+### 13.5 Erase all
+
+Press **Erase all** to clear the planner on this device. MILO asks you to confirm first. Erase all removes all topics, to-dos and courses, and empties Recently deleted. It cannot be undone unless you have a backup.
 
 > **Warning:** If auto-sync is on, the empty planner is uploaded after a short pause and replaces your cloud copy too. Download a backup first.
 
@@ -373,7 +412,7 @@ When you are signed in to cloud sync, MILO shows an account avatar in the top ba
 
 - The avatar is a dark rounded square with the first letter of your account name in white.
 - Hover over it or read its label to see `Signed in as <name>`.
-- Press the avatar. MILO opens **Manage** and scrolls to the **Cloud sync** heading.
+- Press the avatar. MILO opens the **Cloud sync** card in **Tools** and scrolls to it.
 - When you sign out, the avatar hides. It is not shown when you are signed out.
 
 ## 15. Cloud sync — student guide
@@ -393,7 +432,7 @@ Cloud sync keeps one planner in your account. You can use it on a PC and a phone
 
 Do this on the device that already has your planner, or on a new device.
 
-1. Open **Manage → Cloud sync**.
+1. Open **Tools → Cloud sync**.
 2. Type your name in `Name (e.g. aarav_2026)`.
 3. Type your password in `Password (8+ characters)`.
 4. Press **Create account**.
@@ -406,7 +445,7 @@ If the name is already used, MILO says so. Sign in with that name instead, or pi
 ### 15.3 Sign in on your other device
 
 1. Open the same hosted MILO address on the other device.
-2. Open **Manage → Cloud sync**.
+2. Open **Tools → Cloud sync**.
 3. Type the **same name** and the **same password**. Use the same case for the password. The name can be typed in any case.
 4. Press **Sign in**.
 5. If the account has a saved planner, and this device also has real planner data, MILO asks: `Signing in as <name> replaces the planner on this device with the planner saved in your account. Continue?` Press OK to load the cloud planner. Press Cancel to stop; nothing changes.
@@ -459,7 +498,7 @@ Press **Sign out**. MILO asks: `Sign out on this device? Your planner stays here
 
 | Data | Where it is kept |
 | --- | --- |
-| Topics, to-dos, courses | In this browser's local storage on this device. If cloud sync is on, also in your account as locked text. |
+| Topics, to-dos, courses, Recently deleted | In this browser's local storage on this device. If cloud sync is on, also in your account as locked text. |
 | Account name | In this browser, and on the sync server. |
 | Password | Never sent to the server. It is used only in your browser to make two keys and is not stored by MILO. |
 | Unlock key | In this browser only, while you are signed in. It never goes to the server. |
@@ -507,10 +546,10 @@ There is no email service, analytics, ads, third-party script or CDN. The app do
 
 | Path | Purpose |
 | --- | --- |
-| `index.html` | The page shell: top bar, cards, panels, course sheet, fallback text fields. |
+| `index.html` | The page shell: top bar, cards, Tools cards, course sheet, fallback text fields. |
 | `styles.css` | All styles, including the mobile layout and the round `＋` button. |
 | `app.js` | All app logic: parsing, rendering, events, quiz, backup, sync, install. |
-| `sw.js` | Service worker. Cache name `milo-v4-8`; shell file list; offline fallback. |
+| `sw.js` | Service worker. Cache name `milo-v4-11`; shell file list; offline fallback. |
 | `manifest.webmanifest` | App name, colours and icons for install. `display: standalone`. |
 | `server.js` | Worker: static asset fallback plus account sync API. |
 | `assets/` | Seven cover photos: `cover.jpg`, `cover-math.jpg`, `cover-physics.jpg`, `cover-lit.jpg`, `cover-cs.jpg`, `cover-bio.jpg`, `cover-history.jpg`. |
@@ -529,13 +568,16 @@ There is no email service, analytics, ads, third-party script or CDN. The app do
 ```json
 {
   "topics": [
-    { "id": 9, "s": "Maths", "t": "Eigenvalues intro", "d": "2026-12-28" }
+    { "id": 9, "s": "Maths", "t": "Eigenvalues intro", "d": "2026-12-28", "m": "Algebra" }
   ],
   "dues": [
     { "id": 10, "s": "Physics", "t": "Lab report due friday 9am", "d": "2027-01-01", "tm": "09:00", "done": false }
   ],
   "courses": ["Maths", "Physics"],
-  "nid": 11,
+  "trash": [
+    { "id": 12, "at": 1798438000000, "k": "topic", "s": "Maths", "t": "Old note", "d": "2026-12-27", "item": { "id": 8, "s": "Maths", "t": "Old note", "d": "2026-12-27" } }
+  ],
+  "nid": 13,
   "at": 1798438000000
 }
 ```
@@ -545,6 +587,7 @@ There is no email service, analytics, ads, third-party script or CDN. The app do
 | `topics[].id` | number | Unique across topics and dues. |
 | `topics[].s` | string | Subject (course) name. |
 | `topics[].t` | string | Topic text. |
+| `topics[].m` | string, optional | Module name inside the course. Only when the topic has a module. |
 | `topics[].d` | string | Date as `YYYY-MM-DD`. Topics have no time. |
 | `dues[].id` | number | Unique across topics and dues. |
 | `dues[].s` | string | Subject (course) name. |
@@ -553,11 +596,12 @@ There is no email service, analytics, ads, third-party script or CDN. The app do
 | `dues[].tm` | string, optional | Time as 24-hour `HH:MM`. Only when a time was typed. |
 | `dues[].done` | boolean | `true` when completed. |
 | `courses` | string[] | Names added with **＋**. Subjects that only come from topics or dues are not stored here. |
+| `trash` | object[] | Recently deleted items, newest first. Each entry has `id`, `at` (delete time in ms), `k` (`"topic"`, `"due"` or `"course"`), `s`, `t` and `item`. A course entry also has `inCourses`, and its `item` is `{ topics, dues }`. |
 | `nid` | number | Next id to give to a new topic or to-do. |
 | `at` | number, optional | Time of the last local change in milliseconds since 1970. Used by sync to detect unsaved changes. |
 | `sample` | boolean, optional | `true` on the built-in example planner. Removed when the planner is uploaded or a backup is restored, or when data is erased. |
 
-On load, `fixNid()` makes the shape safe: missing `topics`, `dues` and `courses` become empty lists, non-string or empty course names are dropped, and `nid` is raised above the largest existing id. If stored data has no `topics` array or no `dues` array, the sample planner is loaded. A second load in the same browser keeps the stored planner. The browser date is local time, and `YYYY-MM-DD` strings are built from local date parts.
+On load, `fixNid()` makes the shape safe: missing `topics`, `dues`, `courses` and `trash` become empty lists, non-string or empty course names are dropped, empty or non-text `topics[].m` values are removed, `trash` entries older than 30 days or past the first 30 are removed, and `nid` is raised above the largest existing id (including `trash` ids). If stored data has no `topics` array or no `dues` array, the sample planner is loaded. A second load in the same browser keeps the stored planner. The browser date is local time, and `YYYY-MM-DD` strings are built from local date parts.
 
 ### 19.2 Sync account: `localStorage["milo_sync_v1"]`
 
@@ -593,15 +637,15 @@ A backup is a copy of the `milo_v3` object as JSON. The file name is `milo_backu
 
 | Part | What it does |
 | --- | --- |
-| Top-level helpers | `$`, `esc`, date helpers (`iso`, `today`, `addDays`, `diff`, `fmtD`, `longD`, `fmtStamp`), and the constants `KEY = 'milo_v3'` and `SYNC_KEY = 'milo_sync_v1'`. |
+| Top-level helpers | `$`, `esc`, `normMod`, date helpers (`iso`, `today`, `addDays`, `diff`, `fmtD`, `longD`, `fmtStamp`), and the constants `KEY = 'milo_v3'` and `SYNC_KEY = 'milo_sync_v1'`. |
 | Load and save | Reads `milo_v3`, falls back to `sampleData()`, runs `fixNid()`, and defines `save()`. `save()` sets `db.at`, writes to local storage, and calls `schedulePush()`. |
 | Parsing | `parseDate`, `parseTime`, `SUBJECT_WORDS`, `looksLikeSubject`, `inferSubject`, `readLines`. |
-| Add items | `handle(text, forcedSubj)`, `addTopic`, `addDue`, `canonSubj`. These apply duplicate checks and return the reply text. |
+| Add items | `handle(text, forcedSubj, forcedMod)`, `addTopic(subj, topic, date, mod)`, `addDue`, `canonSubj`. These apply duplicate checks and return the reply text. |
 | Covers | `COVER_RULES` maps subject words to photo files. `coverHTML()` falls back to one of 8 coloured emoji tiles. |
 | Render | `renderToday`, `renderSticky`, `renderCourses`, `renderTodos`, `renderSlate`, `renderStats`, `render`, plus `renderCourse` for the sheet and `openCourse` / `closeCourse`. |
 | Events | One `submit` listener, one `click` listener that reads `data-a` actions, a `keydown` listener for `Esc` and `/`, and handlers for the add-course form, the quick-add preview, the round `＋` button and the filters. |
 | Quiz | `#mq` click handler and the inline `#cq` check handler. |
-| Manage | Handlers for catch-up, backup, restore and erase. |
+| Tools | The Tools cards use one `details`/`summary` pattern. Handlers for catch-up, backup, restore, Recently deleted (`renderTrash`, `trashPush`), erase, and the avatar (opens the Cloud sync card). |
 | Cloud sync | Keys (`deriveBits`, `makeKeys`), seal/open (`seal`, `openSeal`), network (`acct`, `acctAuthed`, `acctErr`, `errText`), UI (`syncUI`), sync (`pushCloud`, `pullCloud`, `syncNow`, `schedulePush`, `accountEnter`), and button handlers for sign in, create account, sync now, auto-sync, sign out and the avatar. |
 | Install and start | Install prompt handling, service worker registration, the `online` listener, and start-up calls: `syncUI()`, `render()`, then `setTimeout(autoSyncStart, 700)`. |
 
@@ -734,7 +778,7 @@ Both values are encoded as base64url strings without padding. The salt is the UT
 
 To seal the planner:
 
-1. Build this object: `{ "v": 1, "data": { "topics": [...], "dues": [...], "courses": [...], "nid": <number> } }`.
+1. Build this object: `{ "v": 1, "data": { "topics": [...], "dues": [...], "courses": [...], "trash": [...], "nid": <number> } }`.
 2. Make a new random 12-byte IV for every upload.
 3. Encrypt the JSON text with AES-GCM and the unlock key.
 4. Join the 12-byte IV and the ciphertext (which includes the GCM tag).
@@ -774,7 +818,7 @@ What gets replaced: signing in with an account that has a saved planner replaces
 **`pushCloud()`**
 1. Delete `db.sample`. Set `db.at = Date.now()` and save the planner locally without scheduling another push.
 2. Render the page.
-3. Seal `{ topics, dues, courses, nid }` as described above.
+3. Seal `{ topics, dues, courses, trash, nid }` as described above.
 4. `PUT /api/account` with `{ blob, updated_at: db.at }`.
 5. On success, set `syncCfg.last = db.at` and save the config. Return the time.
 
@@ -922,7 +966,7 @@ The site is published with Freebuff Sites. Use the site id and URLs in `site.jso
 1. Refresh `dist/` (section 24.3).
 2. Load the sites tools and deploy with manifest `deploy.json` to the **preview** environment first. Use a new request id for each deploy.
 3. Check the preview:
-   - `curl -s <preview>/sw.js | head -1` shows cache name `milo-v4-8` (or the new name after a cache bump).
+   - `curl -s <preview>/sw.js | head -1` shows cache name `milo-v4-11` (or the new name after a cache bump).
    - `curl -s <preview>/ | grep -c 'sync-config'` shows `0`.
    - `curl -s -o /dev/null -w '%{http_code}' <preview>/api/account` shows `401` (the API is live and wants a token).
    - Load the page and sign in with a test account. Add and remove an item and check that the status line shows `Synced ✓`.
@@ -933,12 +977,12 @@ The worker needs the `SYNC_DB` D1 binding on the site. The first API call makes 
 
 ### 24.5 Service worker and cache updates
 
-`sw.js` uses cache name `milo-v4-8` and a shell list in `SHELL`.
+`sw.js` uses cache name `milo-v4-11` and a shell list in `SHELL`.
 
 - `install` caches all shell files and calls `skipWaiting()`.
 - `activate` deletes every cache whose name is not the current one and calls `clients.claim()`.
 - `fetch` uses network first for same-origin GET requests. Successful responses are copied to the current cache. When the network fails, it serves the cached response, or `./index.html` as a last resort. `/api/` requests are not handled by the worker, so sync always uses the network.
-- **When you add or rename a shell file, add it to `SHELL`. When you change any cached file, raise the cache name (for example to `milo-v4-9`).** If you do not raise the name, installed clients still get fresh files when online because of network-first, but the offline cache can hold an old mix of files until the browser refreshes it.
+- **When you add or rename a shell file, add it to `SHELL`. When you change any cached file, raise the cache name (for example to `milo-v4-12`).** If you do not raise the name, installed clients still get fresh files when online because of network-first, but the offline cache can hold an old mix of files until the browser refreshes it.
 - `app.js` registers the worker on window `load`. Registration failures are ignored, so the app still works without a worker.
 
 ### 24.6 Manual test checklist
@@ -948,6 +992,9 @@ There is no automated test suite. After a change, check the parts that the chang
 | Area | Check |
 | --- | --- |
 | Quick add | Add `Maths: eigenvalues intro` (topic) and `physics lab report due friday 9am` (due with date and time). Check the preview and the reply. Press Undo. |
+| Modules | Type `Maths: Algebra > eigenvalues intro`. Check that the preview shows the module, and that the course sheet lists the topic under `Algebra`. Add a topic with the Module box, and one with no module. |
+| Recently deleted | Delete a topic, a to-do and a course. Open **Tools → Recently deleted** and press **Restore** on each. Check that the items return. Press **Empty list** and check that the list is empty. |
+| Tools cards | On a wide screen and at phone width, check that every Tools card opens, that an open card spans the row, and that the avatar opens the Cloud sync card. |
 | Courses | Press **＋**, add a course, open its card, add a topic and a due from the sheet, then remove the course and confirm. |
 | To-do's | Mark a due done, undo it, delete one, step weeks, select a day, and return with All dues. |
 | Study log and quiz | Switch periods and subjects. Make a quiz from long-enough notes, answer it and press Check answers. |
@@ -971,6 +1018,8 @@ Use throw-away test names. There is no delete-account route, and test accounts s
 - **Size cap.** The locked blob is limited to 400,000 characters (about 300 KB of planner data or less, after encryption and encoding overhead). The PUT check also refuses a `Content-Length` over 400,200. If a user hits the cap, old items must be removed.
 - **Data is per origin and per browser profile.** A local copy of MILO on another host has a separate `localStorage`, a separate service worker cache and no sync server. The GitHub Pages copy has no API and cannot sync. Use the hosted address for sync.
 - **Do not rename `milo_v3` or `milo_sync_v1` without a migration.** Existing browsers keep their data under these names. A new key means a new, empty planner.
+- **Recently deleted is carried with the planner.** The list is stored as `trash` in `milo_v3` and in the locked cloud blob. It is cut to 30 entries and 30 days on load. Older copies of the app ignore the field. A restore gives new ids, so it cannot clash with ids in the trash list.
+- **Modules are topic labels.** A module is stored as `m` on each topic. There is no module record. To rename or delete a module, edit or delete its topics. A to-do has no module. Topics with the same module text are grouped; `Algebra` and `algebra` are two groups.
 - **Legacy leftovers.** Older builds used a `milo_sync` table in D1 and a `/api/sync` route with a `sync-config.js` file. The current code has no such route, script or cache entry. Old rows in `milo_sync`, if any remain in the database, are not read or written by this version. They can be removed by hand when convenient.
 - **Service worker cache name.** If you add a file to `SHELL` and forget to raise the cache name, online users still update, but offline users may see a mix of old and new files. Raise the name on every shell change.
 - **`README.md` and docs in `dist/`.** They are static text only. Do not put secrets in them.
@@ -1015,7 +1064,7 @@ Common "Synced" lines: `Synced ✓ · <date and time>`, `Updated from cloud ✓ 
 | The Install app button does nothing | Use Chrome or Edge on a PC, or Safari on iPhone and iPad. Do not use a private window. MILO shows a hint if the browser has no install prompt. |
 | Data is missing after clearing browser data | Clearing site data removes `milo_v3` and `milo_sync_v1`. Sign in again and load the planner from the account, or restore a backup file. |
 | The two devices show different planners | Check that both use the same name and are signed in. Check that **Auto-sync** is on, or press **Sync now** on each. A conflict message means both devices have changes; choose one copy (section 15.5). |
-| The avatar is missing | You are signed out. Sign in under **Manage → Cloud sync**. |
+| The avatar is missing | You are signed out. Sign in under **Tools → Cloud sync**. |
 | A new to-do does not show on the other device | The change uploads after about 2 seconds. Open the other device or press **Sync now**. With auto-sync off, only **Sync now** sends or loads changes. |
 | A course is shown that you did not add with ＋ | A course is also made by any subject used in a topic or to-do. Open the course and remove it, or change the items. |
 | A day looks empty in To-do's | The week strip may be on another week. Press **Today**. Overdue and undated to-dos appear under **All dues**, not in a day view. |
@@ -1049,9 +1098,12 @@ Common "Synced" lines: `Synced ✓ · <date and time>`, `Updated from cloud ✓ 
 | **Blob** | The locked planner string that starts with `m1:`. The server stores and returns it but cannot read it. |
 | **Session token** | A random value given at sign-in. The client sends it as a Bearer token. The server stores only its hash. |
 | **TBD** | The date value for a to-do with no date. The UI shows **No date set**. |
+| **Module** | An optional group name on a topic inside a course. Stored as `topics[].m`. Type it as `Module > Topic`, or in the Module field. |
+| **Recently deleted** | The list in the Recently deleted card in Tools of deleted topics, to-dos and courses that can be restored. Stored as `trash` in `milo_v3`. Kept for 30 days, up to 30 items. |
 
 ## 28. Document history
 
 | Date | Change |
 | --- | --- |
 | 28 December 2026 | First full documentation, written against commit `b85f97d`. It covers the student guide, account sync, the API, the data formats, deployment and troubleshooting. |
+| 30 December 2026 | Add optional modules to topics. Type `Module > Topic` in Quick add, or use the Module field in a course sheet or in Manage. The course sheet lists logged topics by module, and the Study log shows a module tag. New optional data field `topics[].m`. Also add **Recently deleted**: deleted topics, to-dos and courses go to Manage and can be restored for 30 days. New `trash` list in `milo_v3` and in the cloud blob. Service worker cache raised to `milo-v4-9`, then `milo-v4-10`. Then replace the Quiz, Insights and Manage panels with one **Tools** section that has a clean card for each tool: Quiz, Insights, Cloud sync, Backup, Recently deleted, Add a missed topic and Erase all. Cache raised to `milo-v4-11`. |

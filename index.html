@@ -43,6 +43,7 @@
     </form>
     <div class="examples"><span class="muted">Try</span>
       <button type="button" class="ex" data-fill="Maths: eigenvalues intro">Maths: eigenvalues intro</button>
+      <button type="button" class="ex" data-fill="Maths: Matrices > eigenvalues intro">Maths: Matrices &gt; eigenvalues intro</button>
       <button type="button" class="ex" data-fill="physics lab report due friday 9am">physics lab report due friday 9am</button>
       <button type="button" class="ex" data-fill="mitosis quiz monday 10am">mitosis quiz monday 10am</button>
       <button type="button" class="ex" data-fill="history essay due in 5 days">history essay due in 5 days</button>
@@ -122,54 +123,84 @@
     </div>
   </div>
 
-  <div class="more">
-    <details class="card panel">
-      <summary><span>🧪 Quiz</span><span class="sum-hint">Fill in the blanks from your notes</span></summary>
-      <div class="panel-body">
-        <p class="muted small">MILO picks words from your logged topics and hides them. Type the missing word and check.</p>
-        <div class="bar"><button class="btn primary" id="mq">Make fill-in-the-blank quiz</button></div>
-        <div id="quiz"></div>
-      </div>
-    </details>
-
-    <details class="card panel">
-      <summary><span>📊 Insights</span><span class="sum-hint">Your study at a glance</span></summary>
-      <div class="panel-body"><div class="stats" id="stats"></div></div>
-    </details>
-
-    <details class="card panel">
-      <summary><span>⚙️ Manage</span><span class="sum-hint">Sync, backup, catch-up</span></summary>
-      <div class="panel-body">
-        <h3>Cloud sync <span class="muted small">optional · locked before upload</span></h3>
-        <p class="muted small">Make one account with a name and a password. Sign in with the same name and password on your laptop and phone to use the same planner on both. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can open your cloud copy without your password.</p>
-        <div id="syncForm">
-          <div id="syncIn">
-            <div class="bar">
-              <input type="text" id="syncuser" placeholder="Name (e.g. aarav_2026)" aria-label="Account name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" style="min-width:170px;flex:1">
-              <input type="password" id="syncpass" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="current-password" style="min-width:170px;flex:1">
-            </div>
-            <div class="bar">
-              <button class="btn primary" id="syncsignin" type="button">Sign in</button>
-              <button class="btn" id="syncsignup" type="button">Create account</button>
-            </div>
-          </div>
-          <div id="syncOn" hidden>
-            <p class="small" id="syncwho"></p>
-            <div class="bar">
-              <label class="chk"><input type="checkbox" id="syncauto"> Auto-sync this device</label>
-              <button class="btn small" id="syncnow" type="button">Sync now</button>
-              <button class="btn small" id="syncoff" type="button">Sign out</button>
-            </div>
-          </div>
-          <p id="syncmsg" class="muted small" role="status"></p>
+  <section class="tools" aria-labelledby="h-tools">
+    <div class="sec-head"><h2 class="serif" id="h-tools">Tools</h2><span class="muted small">Quiz, insights, sync, backup and more</span></div>
+    <div class="tool-grid">
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">🧪</span><span class="t-txt"><b>Quiz</b><small>Fill in the blanks from your notes</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <p class="muted small">MILO picks words from your logged topics and hides them. Type the missing word and check.</p>
+          <div class="bar"><button class="btn primary" id="mq">Make fill-in-the-blank quiz</button></div>
+          <div id="quiz"></div>
         </div>
-        <h3>Backup file</h3>
-        <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden><button class="btn danger" id="wipe">Erase all</button></div>
-        <h3>Add a missed topic</h3>
-        <div class="bar"><input type="date" id="md" aria-label="Date"><input type="text" id="ms" placeholder="Subject" aria-label="Subject"><input type="text" id="mt" placeholder="Topic" style="flex:1;min-width:140px" aria-label="Topic"><button class="btn primary" id="ma">Save</button></div>
-      </div>
-    </details>
-  </div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">📊</span><span class="t-txt"><b>Insights</b><small>Your study at a glance</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body"><div class="stats" id="stats"></div></div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">☁️</span><span class="t-txt"><b>Cloud sync</b><small>Use the same planner on phone and PC</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <p class="muted small">Make one account with a name and a password. Sign in with the same name and password on your laptop and phone to use the same planner on both. MILO locks your notes in this browser before upload, so the cloud stores only locked text. Keep a backup file too: nobody can open your cloud copy without your password.</p>
+          <div id="syncForm">
+            <div id="syncIn">
+              <div class="bar">
+                <input type="text" id="syncuser" placeholder="Name (e.g. aarav_2026)" aria-label="Account name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" style="min-width:170px;flex:1">
+                <input type="password" id="syncpass" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="current-password" style="min-width:170px;flex:1">
+              </div>
+              <div class="bar">
+                <button class="btn primary" id="syncsignin" type="button">Sign in</button>
+                <button class="btn" id="syncsignup" type="button">Create account</button>
+              </div>
+            </div>
+            <div id="syncOn" hidden>
+              <p class="small" id="syncwho"></p>
+              <div class="bar">
+                <label class="chk"><input type="checkbox" id="syncauto"> Auto-sync this device</label>
+                <button class="btn small" id="syncnow" type="button">Sync now</button>
+                <button class="btn small" id="syncoff" type="button">Sign out</button>
+              </div>
+            </div>
+            <p id="syncmsg" class="muted small" role="status"></p>
+          </div>
+        </div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">💾</span><span class="t-txt"><b>Backup</b><small>Keep or load a copy of your planner</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <p class="muted small">Download a plain JSON file copy of your planner, or restore one from a file. A restore replaces the planner on this device.</p>
+          <div class="bar"><button class="btn" id="ex">⬇️ Download backup</button><button class="btn" id="im">⬆️ Restore backup</button><input type="file" id="fi" accept=".json,application/json" hidden></div>
+        </div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">🗑️</span><span class="t-txt"><b>Recently deleted</b><small>Bring back something you deleted by mistake</small></span><span class="t-badge" id="trashBadge" hidden></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <p class="muted small">Topics, to-dos and courses you delete stay here for 30 days. Press Restore to bring one back.</p>
+          <div id="trash"></div>
+        </div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">➕</span><span class="t-txt"><b>Add a missed topic</b><small>Log a topic for an earlier day</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <div class="bar"><input type="date" id="md" aria-label="Date"><input type="text" id="ms" placeholder="Subject" aria-label="Subject"><input type="text" id="mm" maxlength="60" placeholder="Module" aria-label="Module (optional)"><input type="text" id="mt" placeholder="Topic" style="flex:1;min-width:140px" aria-label="Topic"><button class="btn primary" id="ma">Save</button></div>
+          <p class="muted small">This form adds a topic, not a to-do. For a missed to-do, use Quick add with a due word and the date you want.</p>
+        </div>
+      </details>
+
+      <details class="card tool">
+        <summary><span class="t-ico" aria-hidden="true">🧹</span><span class="t-txt"><b>Erase all</b><small>Clear the planner on this device</small></span><span class="t-chev" aria-hidden="true"></span></summary>
+        <div class="tool-body">
+          <p class="muted small">Erase all removes all topics, to-dos, courses and Recently deleted items on this device. It cannot be undone unless you have a backup. If auto-sync is on, the empty planner replaces your cloud copy too.</p>
+          <div class="bar"><button class="btn danger" id="wipe">Erase all</button></div>
+        </div>
+      </details>
+    </div>
+  </section>
 
   <footer class="foot">Your data stays on this device unless you turn on Cloud sync. Use Backup for a file copy. Built by RootSpace Studio.<br>Install: Chrome and Edge show an install button above. On iPhone, tap Share, then Add to Home Screen.</footer>
 </div>

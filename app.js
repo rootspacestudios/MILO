@@ -3,6 +3,7 @@
    Cloud sync is optional: notes are locked with AES-GCM in this browser before upload. */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const normMod = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const pad = n => String(n).padStart(2, '0');
 const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const today = () => iso(new Date());
@@ -37,9 +38,21 @@ function fixNid() {
   db.dues = Array.isArray(db.dues) ? db.dues : [];
   db.courses = Array.isArray(db.courses) ? db.courses.filter(s => typeof s === 'string' && s.trim()) : [];
   let n = Math.max(1, +(db.nid || 1));
-  for (const t of db.topics) n = Math.max(n, (+t.id || 0) + 1);
+  for (const t of db.topics) {
+    n = Math.max(n, (+t.id || 0) + 1);
+    if (t.m != null) { const m = normMod(t.m); if (m) t.m = m; else delete t.m; }
+  }
   for (const t of db.dues) n = Math.max(n, (+t.id || 0) + 1);
+  db.trash = Array.isArray(db.trash) ? db.trash.filter(e => e && typeof e === 'object' && typeof e.k === 'string' && e.item) : [];
+  const cut = Date.now() - 30 * 864e5;
+  db.trash = db.trash.filter(e => (+e.at || 0) >= cut).slice(0, 30);
+  for (const e of db.trash) n = Math.max(n, (+e.id || 0) + 1);
   db.nid = n;
+}
+function trashPush(entry) {
+  if (!Array.isArray(db.trash)) db.trash = [];
+  db.trash.unshift({ id: db.nid++, at: Date.now(), ...entry });
+  if (db.trash.length > 30) db.trash.length = 30;
 }
 const save = () => {
   if (!noTouch) db.at = Date.now();
@@ -51,12 +64,12 @@ if (!hadData) save();
 function sampleData() {
   const t0 = today();
   const d = { topics: [], dues: [], nid: 1, sample: true };
-  const T = (s, t, ago) => d.topics.push({ id: d.nid++, s, t, d: addDays(t0, -ago) });
-  T('Maths', 'Eigenvalues and eigenvectors intro', 0);
+  const T = (s, t, ago, m) => { const o = { id: d.nid++, s, t, d: addDays(t0, -ago) }; if (m) o.m = m; d.topics.push(o); };
+  T('Maths', 'Eigenvalues and eigenvectors intro', 0, 'Matrices');
   T('Physics', 'Lab report: pendulum experiment', 0);
-  T('Computer Science', 'Recursion and base cases', 1);
+  T('Computer Science', 'Recursion and base cases', 1, 'Recursion');
   T('English', 'Macbeth: ambition and guilt', 1);
-  T('Maths', 'Matrix multiplication practice', 2);
+  T('Maths', 'Matrix multiplication practice', 2, 'Matrices');
   T('Psychology', 'Memory: encoding and retrieval', 3);
   T('Computer Science', 'Big-O notation and growth rates', 7);
   T('English', 'Poetry: meter and rhythm', 14);
@@ -179,7 +192,7 @@ function inferSubject(text) {
   }
   return 'General';
 }
-function readLines(text, forcedSubj) {
+function readLines(text, forcedSubj, forcedMod) {
   let last = null; const out = [];
   for (const line of String(text).split(/\n+/).map(x => x.trim()).filter(Boolean)) {
     let subj = forcedSubj || last, raw = line, m;
@@ -192,7 +205,12 @@ function readLines(text, forcedSubj) {
     if (!subj) subj = inferSubject(raw);
     const date = parseDate(raw), tm = parseTime(raw);
     const isDue = DUE_STRONG.test(raw) || (!!date && date !== today());
-    out.push({ subj, body: raw, date, tm, isDue });
+    let mod = isDue ? '' : normMod(forcedMod), body = raw;
+    if (!isDue && !mod) {
+      const mm = body.match(/^([^>]{1,40}?)\s*>\s*(\S.*)$/);
+      if (mm) { mod = normMod(mm[1]); if (mod) body = mm[2].trim(); }
+    }
+    out.push({ subj, body, mod, date, tm, isDue });
   }
   return out;
 }
@@ -206,11 +224,13 @@ function canonSubj(s) {
   const hit = all.find(x => String(x).toLowerCase() === k);
   return hit || name;
 }
-function addTopic(subj, topic, date) {
-  subj = canonSubj(subj); topic = (topic || '').trim(); date = date || today();
+function addTopic(subj, topic, date, mod) {
+  subj = canonSubj(subj); topic = (topic || '').trim(); date = date || today(); mod = normMod(mod);
   if (!topic || db.topics.some(t => t.s.toLowerCase() == subj.toLowerCase() && t.t.toLowerCase() == topic.toLowerCase() && t.d == date)) return false;
   if (!db.topics.length && !db.dues.length) delete db.sample;
-  db.topics.push({ id: db.nid++, s: subj, t: topic, d: date });
+  const o = { id: db.nid++, s: subj, t: topic, d: date };
+  if (mod) o.m = mod;
+  db.topics.push(o);
   return true;
 }
 function addDue(subj, task, date, tm) {
@@ -222,11 +242,11 @@ function addDue(subj, task, date, tm) {
   db.dues.push(o);
   return true;
 }
-function handle(text, forcedSubj) {
+function handle(text, forcedSubj, forcedMod) {
   let nt = 0, nd = 0, skip = 0;
-  for (const p of readLines(text, forcedSubj)) {
+  for (const p of readLines(text, forcedSubj, forcedMod)) {
     if (p.isDue) addDue(p.subj, p.body, p.date || 'TBD', p.tm) ? nd++ : skip++;
-    else addTopic(p.subj, p.body) ? nt++ : skip++;
+    else addTopic(p.subj, p.body, p.date, p.mod) ? nt++ : skip++;
   }
   save(); render();
   const b = [];
@@ -316,14 +336,15 @@ function previewQuick() {
   const el = $('#mode'); if (!el) return;
   const v = $('#in').value.trim();
   if (!v) {
-    el.innerHTML = '⚡ <b>3-second capture</b> — type it and press Enter. You do not need to write the subject in front. Press <b>/</b> to jump here.';
+    el.innerHTML = '⚡ <b>3-second capture</b> — type it and press Enter. You do not need to write the subject in front. Press <b>/</b> to jump here. Put a topic in a module with <b>Module &gt; Topic</b>.';
     return;
   }
   const items = readLines(v); const p = items[0];
   const what = p.isDue ? 'Due' : 'Topic';
   const tail = p.isDue ? (p.date ? fmtD(p.date) + (p.tm ? ' ' + p.tm : '') : 'no date yet') : 'today';
   const more = items.length > 1 ? ' · +' + (items.length - 1) + ' more line' + (items.length > 2 ? 's' : '') : '';
-  el.innerHTML = `MILO reads: <b>${esc(what)}</b> · <b>${esc(p.subj)}</b> · ${esc(tail)}${more}`;
+  const modTxt = p.mod ? ' · <b>' + esc(p.mod) + '</b>' : '';
+  el.innerHTML = `MILO reads: <b>${esc(what)}</b> · <b>${esc(p.subj)}</b>${modTxt} · ${esc(tail)}${more}`;
 }
 
 /* ---------------- render: today ---------------- */
@@ -446,7 +467,7 @@ function renderSlate() {
   $('#logCount').textContent = rows.length ? rows.length + (rows.length === 1 ? ' topic' : ' topics') : '';
   $('#list').innerHTML = rows.length
     ? rows.map(t => `<div class="row">
-        <div class="row-main"><button class="tag sub" data-a="course" data-sub="${esc(t.s)}">${esc(t.s)}</button><span class="row-t">${esc(t.t)}</span></div>
+        <div class="row-main"><button class="tag sub" data-a="course" data-sub="${esc(t.s)}">${esc(t.s)}</button>${t.m ? `<span class="tag mod">${esc(t.m)}</span>` : ''}<span class="row-t">${esc(t.t)}</span></div>
         <div class="row-side"><small>${fmtD(t.d)}</small><button class="icon" data-a="delt" data-i="${t.id}" title="Delete" aria-label="Delete topic">🗑️</button></div>
       </div>`).join('')
     : '<div class="empty">No topics logged for this period yet.</div>';
@@ -465,8 +486,28 @@ function renderStats() {
     s(wk, 'Topics this week') + s(streak(), 'Day streak');
 }
 
+function renderTrash() {
+  const el = $('#trash'); if (!el) return;
+  const list = db.trash || [];
+  const bd = $('#trashBadge');
+  if (bd) { bd.hidden = !list.length; bd.textContent = list.length; }
+  if (!list.length) {
+    el.innerHTML = '<div class="empty small">No deleted items in the last 30 days.</div>';
+    return;
+  }
+  el.innerHTML = list.map(e => {
+    const kind = e.k === 'course' ? 'Course' : e.k === 'due' ? 'To-do' : 'Topic';
+    let det;
+    if (e.k === 'course') det = (e.item.topics || []).length + ' topic(s) · ' + (e.item.dues || []).length + ' to-do(s)';
+    else det = (e.m ? 'Module: ' + e.m + ' · ' : '') + (e.d === 'TBD' ? 'No date set' : fmtD(e.d));
+    const name = e.k === 'course' ? esc(e.s) : esc(e.s) + ': ' + esc(e.t);
+    return `<div class="row trash-row"><div class="row-main"><span class="tag teal">${kind}</span><span class="row-t">${name}</span><small class="trash-meta">${esc(det)} · deleted ${fmtStamp(e.at)}</small></div>
+      <div class="row-side"><button class="btn small" type="button" data-a="restore" data-i="${e.id}" title="Restore" aria-label="Restore ${esc(e.t || e.s)}">↩ Restore</button></div></div>`;
+  }).join('') + '<div class="bar" style="margin-top:8px"><button class="btn small danger" type="button" data-a="cleartrash">Empty list</button></div>';
+}
+
 function render() {
-  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats(); previewQuick();
+  renderToday(); renderSticky(); renderCourses(); renderTodos(); renderSlate(); renderStats(); renderTrash(); previewQuick();
 }
 
 /* ---------------- course sheet (modal) ---------------- */
@@ -496,10 +537,19 @@ function renderCourse() {
         <button class="icon" data-a="deld" data-i="${x.id}" title="Delete" aria-label="Delete to-do">🗑️</button></div>`;
     }).join('')
     : '<div class="empty small">No to-dos for this course yet.</div>';
-  const topicHTML = topics.length
-    ? topics.map(t => `<div class="row"><div class="row-main"><span class="row-t">${esc(t.t)}</span></div>
-        <div class="row-side"><small>${fmtD(t.d)}</small><button class="icon" data-a="delt" data-i="${t.id}" title="Delete" aria-label="Delete topic">🗑️</button></div></div>`).join('')
-    : '<div class="empty small">No topics logged for this course yet.</div>';
+  const topicRow = t => `<div class="row"><div class="row-main"><span class="row-t">${esc(t.t)}</span></div>
+        <div class="row-side"><small>${fmtD(t.d)}</small><button class="icon" data-a="delt" data-i="${t.id}" title="Delete" aria-label="Delete topic">🗑️</button></div></div>`;
+  let topicHTML = '<div class="empty small">No topics logged for this course yet.</div>';
+  if (topics.length) {
+    const mods = new Map(), plain = [];
+    for (const t of topics) {
+      if (t.m) { if (!mods.has(t.m)) mods.set(t.m, []); mods.get(t.m).push(t); }
+      else plain.push(t);
+    }
+    topicHTML = plain.map(topicRow).join('') + [...mods.keys()].sort((a, b) => a.localeCompare(b)).map(k =>
+      `<div class="mod-h"><span>${esc(k)}</span><small>${mods.get(k).length} topic${mods.get(k).length === 1 ? '' : 's'}</small></div>` + mods.get(k).map(topicRow).join('')
+    ).join('');
+  }
   $('#sheet').innerHTML =
     `<button class="sheet-x" data-a="closemodal" aria-label="Close" title="Close">✕</button>
     <div class="sheet-cover">${coverHTML(subj, '')}</div>
@@ -510,6 +560,7 @@ function renderCourse() {
     </div>
     <div class="sheet-body">
       <form class="cadd" id="caddform">
+        <input id="cmod" type="text" autocomplete="off" maxlength="60" placeholder="Module" aria-label="Module (optional)">
         <input id="cadd" type="text" autocomplete="off" placeholder="Add a topic or a due in ${esc(subj)}..." aria-label="Add to ${esc(subj)}">
         <button class="btn primary" type="submit">Add</button>
       </form>
@@ -535,7 +586,8 @@ document.addEventListener('submit', e => {
     e.preventDefault();
     if (!modalSubj) return;
     const v = $('#cadd').value.trim(); if (!v) return;
-    const msg = handle(v, modalSubj);
+    const mod = normMod($('#cmod') ? $('#cmod').value : '');
+    const msg = handle(v, modalSubj, mod);
     say(msg);
     if (modalSubj) renderCourse();
     const cm = $('#cmsg'); if (cm) cm.textContent = msg;
@@ -569,8 +621,26 @@ document.addEventListener('click', e => {
   const a = b.dataset.a, i = +b.dataset.i;
   if (a === 'done') { const x = db.dues.find(x => x.id === i); if (x) x.done = true; }
   else if (a === 'undone') { const x = db.dues.find(x => x.id === i); if (x) x.done = false; }
-  else if (a === 'deld') { db.dues = db.dues.filter(x => x.id !== i); }
-  else if (a === 'delt') { db.topics = db.topics.filter(x => x.id !== i); }
+  else if (a === 'deld') { const x = db.dues.find(x => x.id === i); if (x) { trashPush({ k: 'due', s: x.s, t: x.t, d: x.d, item: x }); db.dues = db.dues.filter(y => y.id !== i); } }
+  else if (a === 'delt') { const t = db.topics.find(t => t.id === i); if (t) { trashPush({ k: 'topic', s: t.s, t: t.t, d: t.d, m: t.m, item: t }); db.topics = db.topics.filter(y => y.id !== i); } }
+  else if (a === 'restore') {
+    const e = (db.trash || []).find(x => x.id === i);
+    if (e) {
+      if (e.k === 'topic') db.topics.push({ ...e.item, id: db.nid++ });
+      else if (e.k === 'due') db.dues.push({ ...e.item, id: db.nid++ });
+      else if (e.k === 'course') {
+        if (e.inCourses && !(db.courses || []).some(c => String(c).toLowerCase() === String(e.s).toLowerCase())) { db.courses = Array.isArray(db.courses) ? db.courses : []; db.courses.push(e.s); }
+        for (const t of (e.item.topics || [])) db.topics.push({ ...t, id: db.nid++ });
+        for (const x of (e.item.dues || [])) db.dues.push({ ...x, id: db.nid++ });
+      }
+      db.trash = db.trash.filter(x => x.id !== i);
+    }
+  }
+  else if (a === 'cleartrash') {
+    if (!(db.trash || []).length) return;
+    if (!confirm('Empty the recently deleted list? This cannot be undone.')) return;
+    db.trash = [];
+  }
   else if (a === 'course') { openCourse(b.dataset.sub); return; }
   else if (a === 'closemodal') { closeCourse(); return; }
   else if (a === 'day') { daySel = daySel === b.dataset.d ? null : b.dataset.d; renderTodos(); return; }
@@ -582,6 +652,8 @@ document.addEventListener('click', e => {
     const subj = b.dataset.sub || modalSubj;
     const nt = db.topics.filter(t => t.s === subj).length, nd = db.dues.filter(x => x.s === subj).length;
     if (nt + nd && !confirm('Remove ' + subj + ' and its ' + (nt + nd) + ' item' + (nt + nd === 1 ? '' : 's') + '?')) return;
+    const tc = db.topics.filter(t => t.s === subj), dc = db.dues.filter(x => x.s === subj);
+    trashPush({ k: 'course', s: subj, t: subj, inCourses: (db.courses || []).includes(subj), item: { topics: tc, dues: dc } });
     db.courses = (db.courses || []).filter(s => s !== subj);
     db.topics = db.topics.filter(t => t.s !== subj);
     db.dues = db.dues.filter(x => x.s !== subj);
@@ -644,8 +716,8 @@ $('#mq').onclick = () => {
 $('#md').value = today();
 $('#d1').value = today(); $('#d2').value = today();
 $('#ma').onclick = () => {
-  const ok = addTopic($('#ms').value, $('#mt').value, $('#md').value);
-  if (ok) { $('#mt').value = ''; save(); render(); say('Saved.'); }
+  const ok = addTopic($('#ms').value, $('#mt').value, $('#md').value, $('#mm').value);
+  if (ok) { $('#mt').value = ''; $('#mm').value = ''; save(); render(); say('Saved.'); }
   else say('Fill in subject and topic (or it already exists).');
 };
 $('#ex').onclick = () => {
@@ -669,7 +741,7 @@ $('#fi').onchange = async e => {
 };
 $('#wipe').onclick = () => {
   if (confirm('Erase all topics and dues on this device?')) {
-    db = { topics: [], dues: [], courses: [], nid: 1 };
+    db = { topics: [], dues: [], courses: [], trash: [], nid: 1 };
     weekOff = 0; daySel = null;
     save(); render(); say('All data erased.');
   }
@@ -790,7 +862,7 @@ async function pushCloud() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { }
   noTouch = false;
   render();
-  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, courses: db.courses || [], nid: db.nid } });
+  const blob = await seal({ v: 1, data: { topics: db.topics, dues: db.dues, courses: db.courses || [], trash: db.trash || [], nid: db.nid } });
   const r = await acctAuthed('PUT', { blob, updated_at: now });
   if (!r.ok) throw acctErr(r, true);
   syncCfg.last = now; saveCfg();
@@ -805,7 +877,7 @@ async function pullCloud() {
   const d = payload && payload.data;
   if (!d || !Array.isArray(d.topics) || !Array.isArray(d.dues)) throw new Error('bad format');
   noTouch = true;
-  db = { topics: d.topics, dues: d.dues, courses: Array.isArray(d.courses) ? d.courses : [], nid: 1, at: +row.updated_at || Date.now() };
+  db = { topics: d.topics, dues: d.dues, courses: Array.isArray(d.courses) ? d.courses : [], trash: Array.isArray(d.trash) ? d.trash : [], nid: 1, at: +row.updated_at || Date.now() };
   fixNid();
   save(); noTouch = false;
   syncCfg.last = +row.updated_at || Date.now(); saveCfg();
@@ -892,9 +964,7 @@ async function accountEnter(create) {
 }
 $('#avatar').onclick = () => {
   const form = $('#syncForm'), d = form && form.closest('details');
-  if (d) d.open = true;
-  const h = form && form.parentElement && form.parentElement.querySelector('h3');
-  if (h) h.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 };
 $('#syncsignin').onclick = () => accountEnter(false);
 $('#syncsignup').onclick = () => accountEnter(true);
